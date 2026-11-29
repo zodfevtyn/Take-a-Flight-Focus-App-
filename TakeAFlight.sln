@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TakeAFlight.App", "src\TakeAFlight.App\TakeAFlight.App.csproj", "{A8DA0A11-8F6B-45C9-9038-B0A0633BF318}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TakeAFlight.Tests", "tests\TakeAFlight.Tests\TakeAFlight.Tests.csproj", "{B71A5F0C-2043-4D8E-A4DB-A12F6EBB53C2}"
+EndProject
+Global
+    GlobalSection(SolutionConfigurationPlatforms) = preSolution
+        Debug|Any CPU = Debug|Any CPU
+        Release|Any CPU = Release|Any CPU
+    EndGlobalSection
+    GlobalSection(ProjectConfigurationPlatforms) = postSolution
+        {A8DA0A11-8F6B-45C9-9038-B0A0633BF318}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {A8DA0A11-8F6B-45C9-9038-B0A0633BF318}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {A8DA0A11-8F6B-45C9-9038-B0A0633BF318}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {A8DA0A11-8F6B-45C9-9038-B0A0633BF318}.Release|Any CPU.Build.0 = Release|Any CPU
+        {B71A5F0C-2043-4D8E-A4DB-A12F6EBB53C2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+        {B71A5F0C-2043-4D8E-A4DB-A12F6EBB53C2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+        {B71A5F0C-2043-4D8E-A4DB-A12F6EBB53C2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+        {B71A5F0C-2043-4D8E-A4DB-A12F6EBB53C2}.Release|Any CPU.Build.0 = Release|Any CPU
+    EndGlobalSection
+EndGlobal

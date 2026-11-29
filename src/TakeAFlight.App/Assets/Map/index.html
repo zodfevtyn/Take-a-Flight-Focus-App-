@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>TakeAFlight Map</title>
+    <link rel="stylesheet" href="./maplibre-gl.css" />
+    <link rel="stylesheet" href="./map.css" />
+</head>
+<body>
+    <div id="map"></div>
+    <div id="loading">Loading the world…</div>
+    <div id="attribution">© OpenFreeMap · © OpenStreetMap contributors</div>
+    <script>
+        window.addEventListener('error', event => {
+            window.chrome?.webkit?.messageHandlers?.webview?.postMessage({ type: 'error', message: event.message || 'Map script failed' });
+        });
+        window.addEventListener('unhandledrejection', event => {
+            window.chrome?.webkit?.messageHandlers?.webview?.postMessage({ type: 'error', message: event.reason?.message || String(event.reason) });
+        });
+    </script>
+    <script type="module" src="./app.js"></script>
+</body>
+</html>

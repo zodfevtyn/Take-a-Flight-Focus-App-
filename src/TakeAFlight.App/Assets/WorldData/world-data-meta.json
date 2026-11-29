@@ -1,0 +1,17 @@
+{
+  "generatedAt": "2026-11-29",
+  "airportCount": 86418,
+  "ourairportsCount": 86402,
+  "supplementalCount": 16,
+  "routeRowCount": 67663,
+  "directRouteRowCount": 67652,
+  "undirectedRouteCount": 19235,
+  "airportsWithRoutes": 3416,
+  "maxRouteFrequency": 39,
+  "sources": {
+    "airports": "https://davidmegginson.github.io/ourairports-data/airports.csv",
+    "countries": "https://davidmegginson.github.io/ourairports-data/countries.csv",
+    "routes": "https://raw.githubusercontent.com/jpatokal/openflights/master/data/routes.dat",
+    "routeAirports": "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat"
+  }
+}

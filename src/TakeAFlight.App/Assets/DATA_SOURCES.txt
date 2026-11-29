@@ -1,0 +1,41 @@
+TakeAFlight data and third-party notices
+
+Map geometry
+- Natural Earth, 1:110m land polygons
+- Public domain: https://www.naturalearthdata.com/about/terms-of-use/
+- Bundled file: Assets/world.geojson
+
+Optional live flight data
+- AirLabs Data API: https://airlabs.co/docs/
+- Schedules endpoint: https://airlabs.co/docs/schedules
+- Requires a user-supplied API key. The free plan has result and time-window limits.
+- The application stores the key encrypted with Windows DPAPI for the current user.
+
+Demo flight catalog
+- Airport coordinates and representative airline routes/times are bundled for offline demonstration.
+- Demo schedules are illustrative and must not be used for real travel decisions.
+
+Airline identification icons
+- Soaring Symbols 0.6.1: https://github.com/soaring-symbols/soaring-symbols
+- Catalog data and source code: MIT. Airline marks remain trademarks of their respective owners.
+- See Assets/Airlines/SoaringSymbols-LICENSE and SoaringSymbols-DISCLAIMER.md.
+- PNG icons are rendered locally from the bundled source SVGs; the app makes no runtime CDN requests.
+
+Global airport and route preparation data
+- OurAirports airports.csv: https://davidmegginson.github.io/ourairports-data/airports.csv
+- OurAirports countries.csv: https://davidmegginson.github.io/ourairports-data/countries.csv
+- OurAirports data is released to the public domain: https://ourairports.com/data
+- OpenFlights routes.dat: https://raw.githubusercontent.com/jpatokal/openflights/master/data/routes.dat
+- OpenFlights airport lookup: https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat
+- OpenFlights database contents are provided under the Open Database License (ODbL): https://openflights.org/data.html#license
+- Bundled snapshot date: 2026-11-29. The route table is static and is not a live schedule source.
+
+Online vector map
+- OpenFreeMap: https://openfreemap.org/
+- Map data: © OpenStreetMap contributors, ODbL 1.0
+- MapLibre GL JS: https://maplibre.org/ (BSD-3-Clause)
+- The map requires an internet connection; the bundled globe remains available as a fallback.
+
+Rendering
+- SkiaSharp: https://github.com/mono/SkiaSharp (MIT License)
+- Microsoft WebView2: https://developer.microsoft.com/microsoft-edge/webview2/ (MIT License)

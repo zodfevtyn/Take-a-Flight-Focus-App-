@@ -1,0 +1,217 @@
+using System.IO;
+using TakeAFlight.App.Models;
+using TakeAFlight.App.Rendering;
+using TakeAFlight.App.Services;
+
+var passed = 0;
+void Check(string name, Action test)
+{
+    test();
+    passed++;
+    Console.WriteLine($"PASS  {name}");
+}
+
+Check("catalog covers representative global airports and routes", () =>
+{
+    var catalog = new FlightCatalog();
+    Assert(catalog.Airports.Count >= 85, $"Expected at least 85 airports, got {catalog.Airports.Count}");
+    Assert(catalog.Routes.Count >= 140, $"Expected at least 140 routes, got {catalog.Routes.Count}");
+    Assert(catalog.FindAirport("PVG")?.City == "上海", "Shanghai airport missing");
+    Assert(catalog.FindAirport("JFK")?.City == "纽约", "New York airport missing");
+});
+
+Check("world airport repository contains global codes and coordinates", () =>
+{
+    var repository = WorldAirportRepository.Instance;
+    Assert(repository.AirportCount >= 86000, $"Expected at least 86,000 airports, got {repository.AirportCount}");
+    Assert(repository.FindAirport("PVG")?.IataCode == "PVG", "PVG IATA lookup failed");
+    Assert(repository.FindAirport("zspd")?.Ident == "ZSPD", "ICAO lookup failed");
+    Assert(repository.FindAirport("JFK")?.CountryCode == "US", "JFK lookup failed");
+    Assert(repository.Airports.All(airport => airport.Latitude is >= -90 and <= 90), "Invalid airport latitude");
+    Assert(repository.Airports.All(airport => airport.Longitude is >= -180 and <= 180), "Invalid airport longitude");
+});
+
+Check("world routes are direct, undirected, deduplicated, and queryable", () =>
+{
+    var repository = WorldAirportRepository.Instance;
+    Assert(repository.RouteCount >= 19000, $"Expected at least 19,000 routes, got {repository.RouteCount}");
+    Assert(repository.Routes.All(route => route.OriginId < route.DestinationId), "Route pairs are not normalized");
+    var route = repository.GetRoutes("PVG").FirstOrDefault() ?? throw new InvalidOperationException("PVG has no routes");
+    var pvg = repository.FindAirport("PVG")!;
+    var otherId = route.OriginId == pvg.Id ? route.DestinationId : route.OriginId;
+    var other = repository.GetAirport(otherId)!;
+    Assert(repository.GetRoutes(other.Ident).Contains(route), "Route adjacency is not symmetric");
+});
+
+Check("country and city search are classified and alphabetically sorted", () =>
+{
+    var search = new LocationSearchService(WorldAirportRepository.Instance);
+    var countries = search.Search("United", null);
+    var country = countries.Single(result => result.Kind == LocationKind.Country && result.Selection.CountryCode == "US");
+    Assert(country.Airports.Count > 50, "US route airports missing");
+    Assert(country.Cities.Select(city => city.Title).SequenceEqual(country.Cities.Select(city => city.Title).OrderBy(name => name, StringComparer.OrdinalIgnoreCase)), "Cities are not A-Z");
+    var cities = search.Search("Shang", null);
+    Assert(cities.Any(result => result.Kind == LocationKind.City && result.Selection.Label == "Shanghai"), "City search missing Shanghai");
+    Assert(cities.Where(result => result.Kind == LocationKind.City).All(result => result.Airports.Count >= 1), "City result has no airports");
+});
+
+Check("airport names and partial codes return matching airports", () =>
+{
+    var search = new LocationSearchService(WorldAirportRepository.Instance);
+    Assert(search.Search("Narita", null).Any(result => result.Kind == LocationKind.Airport && result.Selection.AirportId == WorldAirportRepository.Instance.FindAirport("NRT")!.Id), "Airport name search failed");
+    Assert(search.Search("pv", null).Any(result => result.Kind == LocationKind.Airport && result.Code == "PVG"), "Partial code search failed");
+    var ascending = search.Search("United", null).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
+    var reverse = search.Search("United", null, descending: true).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
+    Assert(reverse.SequenceEqual(ascending.Reverse()), "Reverse sort failed");
+});
+
+Check("opposite airport filters locations by actual route connectivity", () =>
+{
+    var repository = WorldAirportRepository.Instance;
+    var search = new LocationSearchService(repository);
+    var origin = LocationSelection.Airport(repository.FindAirport("PVG")!);
+    var destinations = search.Search("United States", origin);
+    Assert(destinations.Any(result => result.Kind == LocationKind.Country && result.Selection.CountryCode == "US"), "Connected country missing");
+    Assert(!destinations.Any(result => result.Kind == LocationKind.Airport && result.Code == "BOS"), "Unreachable airport leaked into results");
+    var route = repository.GetRoutes("PVG").First();
+    var reachable = repository.GetAirport(route.OriginId == repository.FindAirport("PVG")!.Id ? route.DestinationId : route.OriginId)!;
+    Assert(search.Search(reachable.IataCode, origin).Any(result => result.Kind == LocationKind.Airport && result.Code == reachable.DisplayCode), "Reachable airport missing");
+});
+
+Check("country, city, and airport selections resolve cross-level direct routes", () =>
+{
+    var repository = WorldAirportRepository.Instance;
+    var search = new LocationSearchService(repository);
+    var china = LocationSelection.Country("CN", "China");
+    var japan = LocationSelection.Country("JP", "Japan");
+    var shanghai = LocationSelection.Place("CN", "Shanghai");
+    var tokyo = LocationSelection.Place("JP", "Tokyo");
+    var pvg = LocationSelection.Airport(repository.FindAirport("PVG")!);
+    Assert(search.ResolveRoutes(china, japan).Count > 0, "Country-country route missing");
+    Assert(search.ResolveRoutes(shanghai, japan).Count > 0, "City-country route missing");
+    Assert(search.ResolveRoutes(pvg, japan).Count > 0, "Airport-country route missing");
+    Assert(search.ResolveRoutes(japan, china).Count == search.ResolveRoutes(china, japan).Count, "Reverse country search differs");
+    Assert(search.ResolveRoutes(shanghai, tokyo).Any(choice => choice.Origin.IataCode == "SHA" && choice.Destination.IataCode == "HND"), "Shanghai-Tokyo airport pair missing");
+});
+
+Check("local airline logo catalog resolves known brands and falls back safely", () =>
+{
+    Assert(AirlineLogoCatalog.GetPath("MU")?.EndsWith("/MU.png") == true, "China Eastern logo missing");
+    Assert(AirlineLogoCatalog.GetPath("AA", true)?.EndsWith("/AA-dark.png") == true, "Dark logo missing");
+    Assert(AirlineLogoCatalog.GetPath("MU", true)?.EndsWith("/MU.png") == true, "Missing dark variant should reuse the light logo");
+    Assert(AirlineLogoCatalog.GetPath("HX") is null, "Unknown airline should use the code badge");
+});
+
+Check("ambient routes include dense regional connections in both directions", () =>
+{
+    var catalog = new FlightCatalog();
+    var ambient = catalog.AmbientRoutes();
+    Assert(ambient.Count > 250, $"Expected a dense ambient network, got {ambient.Count} routes");
+    Assert(ReferenceEquals(ambient, catalog.AmbientRoutes()), "Ambient routes should be cached");
+    Assert(ambient.Any(r => r.Origin == "DFW" && r.Destination == "MIA"), "US domestic route missing");
+    Assert(ambient.Any(r => r.Origin == "LAX" && r.Destination == "SEA"), "US west-coast route missing");
+    Assert(ambient.Any(r => r.Origin == "PVG" && r.Destination == "NKG"), "China domestic route missing");
+    Assert(ambient.All(r => r.DistanceKm > 0), "Ambient route distance missing");
+});
+
+Check("flight search sorts by circular distance to requested clock time", () =>
+{
+    var catalog = new FlightCatalog();
+    var flights = catalog.FindFlights("PVG", "HND", new TimeOnly(16, 30), new DateTime(2026, 11, 28));
+    Assert(flights.Count == 4, $"Expected four options, got {flights.Count}");
+    Assert(flights[0].DepartureLabel == "18:20", $"Expected 18:20 first, got {flights[0].DepartureLabel}");
+    Assert(flights.All(f => f.Route.Origin == "PVG" && f.Route.Destination == "HND"), "Route mismatch");
+});
+
+Check("clock distance wraps across midnight", () =>
+{
+    Assert(FlightCatalog.CircularMinuteDistance(1430, 10) == 20, "Midnight wrap failed");
+    Assert(FlightCatalog.CircularMinuteDistance(600, 600) == 0, "Identical time failed");
+});
+
+Check("route distance uses great-circle kilometers", () =>
+{
+    var catalog = new FlightCatalog();
+    var origin = catalog.FindAirport("PVG")!;
+    var destination = catalog.FindAirport("HND")!;
+    var distance = RouteDistance.Between(origin, destination);
+    Assert(distance > 1700 && distance < 1800, $"Unexpected PVG-HND distance: {distance}");
+    var flights = catalog.FindFlights("PVG", "HND", new TimeOnly(18, 0), new DateTime(2026, 11, 28));
+    Assert(flights.All(f => Math.Abs(f.DistanceKm - distance) < 0.001), "Flight options are missing route distance");
+});
+
+Check("local-time theme follows day phases", () =>
+{
+    var noon = TimeTheme.Create(new DateTime(2026, 6, 21, 12, 0, 0), 0, 0, 0, true);
+    var midnight = TimeTheme.Create(new DateTime(2026, 6, 21, 0, 0, 0), 0, 0, 0, true);
+    var blueHour = TimeTheme.Create(new DateTime(2026, 3, 20, 5, 45, 0), 0, 0, 0, true);
+    var goldenHour = TimeTheme.Create(new DateTime(2026, 3, 20, 6, 15, 0), 0, 0, 0, true);
+    var manual = TimeTheme.Create(new DateTime(2026, 6, 21, 0, 0, 0), 0, 0, 0, false);
+    Assert(noon.Phase == "Daylight" && !noon.IsDark, "Noon should use daylight palette");
+    Assert(midnight.Phase == "Night" && midnight.IsDark, "Midnight should use night palette");
+    Assert(blueHour.Phase == "Blue hour", "Early twilight should use blue-hour palette");
+    Assert(goldenHour.Phase == "Golden hour", "Sunrise should use golden-hour palette");
+    Assert(manual.Phase == "Daylight" && !manual.IsDark, "Manual mode should stay in daylight");
+});
+
+Check("great-circle route has unit endpoints and a valid midpoint", () =>
+{
+    var route = GlobeGeometry.GreatCircle(31.1443, 121.808, 35.5494, 139.7798, 64);
+    Assert(route.Length == 65, "Unexpected route point count");
+    Assert(Math.Abs(route[0].Length - 1) < 1e-6, "Start is not on unit sphere");
+    Assert(Math.Abs(route[^1].Length - 1) < 1e-6, "End is not on unit sphere");
+    Assert(route.All(p => Math.Abs(p.Length - 1) < 1e-6), "Interpolation left sphere");
+});
+
+Check("horizon clipping only returns visible points", () =>
+{
+    var ring = new[]
+    {
+        Vec3.FromLatLon(20, -70), Vec3.FromLatLon(20, 70),
+        Vec3.FromLatLon(-20, 70), Vec3.FromLatLon(-20, -70)
+    };
+    var clipped = GlobeGeometry.ClipToHorizon(ring, 0, 0);
+    Assert(clipped.Length >= 3, "Polygon was completely clipped");
+    Assert(clipped.All(p => GlobeGeometry.View(p, 0, 0).Z >= -1e-8), "Behind-globe point survived clipping");
+});
+
+Check("bundled Natural Earth polygons load without errors", () =>
+{
+    var path = Path.Combine(AppContext.BaseDirectory, "world.geojson");
+    using var stream = File.OpenRead(path);
+    var polygons = GlobeGeometry.LoadLand(stream);
+    Assert(polygons.Count >= 120, $"Expected world land polygons, got {polygons.Count}");
+    Assert(polygons.All(p => p.Outer.Length >= 3), "Invalid land ring");
+});
+
+Check("continuous-curvature geometry fills its bounds", () =>
+{
+    Exception? failure = null;
+    var thread = new Thread(() =>
+    {
+        try
+        {
+            var geometry = ContinuousGeometry.Create(240, 120, 28);
+            Assert(Math.Abs(geometry.Bounds.Width - 240) < 0.01, "Geometry width mismatch");
+            Assert(Math.Abs(geometry.Bounds.Height - 120) < 0.01, "Geometry height mismatch");
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    thread.Join();
+    if (failure is not null)
+        throw failure;
+});
+
+Console.WriteLine($"\n{passed} tests passed.");
+return 0;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
