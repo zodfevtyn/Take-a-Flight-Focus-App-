@@ -34,8 +34,11 @@ public sealed class GlobeControl : SKElement
 
     public GlobeControl()
     {
-        IgnorePixelScaling = true;
+        IgnorePixelScaling = false;
         ClipToBounds = true;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+        RenderOptions.SetEdgeMode(this, EdgeMode.Unspecified);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         Loaded += (_, _) =>
         {
             LoadAssets();
@@ -50,13 +53,15 @@ public sealed class GlobeControl : SKElement
         SizeChanged += (_, _) =>
         {
             if (routeFitActive)
-                FitSelectedRoute();
+                UpdateSelectedCamera();
         };
     }
 
     public static readonly DependencyProperty SelectedFlightProperty = DependencyProperty.Register(nameof(SelectedFlight), typeof(FlightOption), typeof(GlobeControl), new PropertyMetadata(null, OnVisualPropertyChanged));
     public static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(nameof(Progress), typeof(double), typeof(GlobeControl), new PropertyMetadata(0d, OnVisualPropertyChanged));
     public static readonly DependencyProperty IsFocusModeProperty = DependencyProperty.Register(nameof(IsFocusMode), typeof(bool), typeof(GlobeControl), new PropertyMetadata(false, OnVisualPropertyChanged));
+    public static readonly DependencyProperty SidebarExpandedProperty = DependencyProperty.Register(nameof(SidebarExpanded), typeof(bool), typeof(GlobeControl), new PropertyMetadata(true, (d, _) => ((GlobeControl)d).InvalidateVisual()));
+    public static readonly DependencyProperty FollowAircraftProperty = DependencyProperty.Register(nameof(FollowAircraft), typeof(bool), typeof(GlobeControl), new PropertyMetadata(false, OnVisualPropertyChanged));
     public static readonly DependencyProperty ReducedMotionProperty = DependencyProperty.Register(nameof(ReducedMotion), typeof(bool), typeof(GlobeControl), new PropertyMetadata(false, OnVisualPropertyChanged));
     public static readonly DependencyProperty AmbientFlightsProperty = DependencyProperty.Register(nameof(AmbientFlights), typeof(IReadOnlyList<GlobeRoute>), typeof(GlobeControl), new PropertyMetadata(null, OnVisualPropertyChanged));
     public static readonly DependencyProperty IsVectorMapPendingProperty = DependencyProperty.Register(nameof(IsVectorMapPending), typeof(bool), typeof(GlobeControl), new PropertyMetadata(true));
@@ -65,6 +70,8 @@ public sealed class GlobeControl : SKElement
     public FlightOption? SelectedFlight { get => (FlightOption?)GetValue(SelectedFlightProperty); set => SetValue(SelectedFlightProperty, value); }
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
     public bool IsFocusMode { get => (bool)GetValue(IsFocusModeProperty); set => SetValue(IsFocusModeProperty, value); }
+    public bool SidebarExpanded { get => (bool)GetValue(SidebarExpandedProperty); set => SetValue(SidebarExpandedProperty, value); }
+    public bool FollowAircraft { get => (bool)GetValue(FollowAircraftProperty); set => SetValue(FollowAircraftProperty, value); }
     public bool ReducedMotion { get => (bool)GetValue(ReducedMotionProperty); set => SetValue(ReducedMotionProperty, value); }
     public IReadOnlyList<GlobeRoute>? AmbientFlights { get => (IReadOnlyList<GlobeRoute>?)GetValue(AmbientFlightsProperty); set => SetValue(AmbientFlightsProperty, value); }
     public bool IsVectorMapPending { get => (bool)GetValue(IsVectorMapPendingProperty); set => SetValue(IsVectorMapPendingProperty, value); }
@@ -80,8 +87,11 @@ public sealed class GlobeControl : SKElement
 
     private static void OnVisualPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is GlobeControl control)
-            control.RebuildVisualRoutes();
+        if (d is not GlobeControl control)
+            return;
+        control.RebuildVisualRoutes();
+        if (e.Property == FollowAircraftProperty)
+            control.UpdateSelectedCamera();
     }
 
     private void RebuildVisualRoutes()
@@ -99,7 +109,7 @@ public sealed class GlobeControl : SKElement
                 targetLongitude = GlobeGeometry.MidLongitude(origin.Longitude, destination.Longitude);
                 rebuiltFlight = SelectedFlight;
                 routeFitActive = true;
-                FitSelectedRoute();
+                UpdateSelectedCamera();
             }
         }
         else if (SelectedFlight is null)
@@ -122,6 +132,8 @@ public sealed class GlobeControl : SKElement
         var destination = GetFlightAirport(SelectedFlight.Route.Destination);
         if (origin is null || destination is null)
             return;
+        targetLatitude = (origin.Latitude + destination.Latitude) / 2;
+        targetLongitude = GlobeGeometry.MidLongitude(origin.Longitude, destination.Longitude);
         var baseScale = ActualHeight / 150.0;
         var longitudeSpan = Math.Abs(GlobeGeometry.DeltaLongitude(destination.Longitude, origin.Longitude));
         var latitudeSpan = Math.Abs(destination.Latitude - origin.Latitude);
@@ -130,6 +142,21 @@ public sealed class GlobeControl : SKElement
         var horizontalFit = availableWidth / (Math.Max(longitudeSpan, 8) * baseScale);
         var verticalFit = availableHeight / (Math.Max(latitudeSpan, 5) * baseScale);
         targetZoom = Math.Clamp((float)Math.Min(horizontalFit, verticalFit), 0.72f, 3.6f);
+    }
+
+    private void UpdateSelectedCamera()
+    {
+        if (SelectedFlight is null || selectedRoute.Length < 2)
+            return;
+        if (!FollowAircraft)
+        {
+            FitSelectedRoute();
+            return;
+        }
+        var (latitude, longitude) = GlobeGeometry.ToLatLon(GlobeGeometry.PositionOnRoute(selectedRoute, Progress));
+        targetLatitude = latitude;
+        targetLongitude = longitude;
+        targetZoom = Math.Max(targetZoom, 3.8f);
     }
 
     private void LoadAssets()
@@ -153,6 +180,8 @@ public sealed class GlobeControl : SKElement
 
         if (!isDragging && SelectedFlight is null && !ReducedMotion && now - lastInteraction > 1.5)
             targetLongitude += delta * 1.15;
+        if (FollowAircraft && selectedRoute.Length > 1)
+            UpdateSelectedCamera();
 
         var ease = 1 - Math.Exp(-delta * 3.2);
         currentLongitude += GlobeGeometry.ShortestAngle(currentLongitude, targetLongitude) * ease;
@@ -182,8 +211,8 @@ public sealed class GlobeControl : SKElement
         canvas.Clear(IsDarkTheme ? new SKColor(23, 19, 41) : new SKColor(246, 248, 249));
         if (width < 20 || height < 20)
             return;
-        var centerX = IsFocusMode ? width * 0.5f : (width + 372) * 0.5f;
-        var centerY = IsFocusMode ? (height + 58 - 220) * 0.5f : (height + 58) * 0.5f;
+        var centerX = IsFocusMode || !SidebarExpanded ? width * 0.5f : (width + 296) * 0.5f;
+        var centerY = IsFocusMode ? (height + 58 - 220) * 0.5f : SidebarExpanded ? (height + 58) * 0.5f : height * 0.5f;
         var radius = Math.Min(height * 0.50f, width * 0.34f) * currentZoom;
 
         DrawFlatMap(canvas, width, height, centerX, centerY);
@@ -538,7 +567,8 @@ public sealed class GlobeControl : SKElement
         if (globeBlend > 0.5f && !GlobeGeometry.IsVisible(point, currentLongitude, currentLatitude))
             return;
         var position = ProjectMap(point, centerX, centerY, radius);
-        using var fontPaint = new SKPaint(new SKFont(SKTypeface.FromFamilyName("SF Pro Text"), 11))
+        using var font = new SKFont(SKTypeface.FromFamilyName("SF Pro Text"), 11) { Subpixel = false };
+        using var fontPaint = new SKPaint(font)
         {
             IsAntialias = true,
             Color = destination ? new SKColor(185, 123, 37) : new SKColor(22, 140, 124)
@@ -565,7 +595,7 @@ public sealed class GlobeControl : SKElement
             if (SelectedFlight is not null)
             {
                 routeFitActive = true;
-                FitSelectedRoute();
+                UpdateSelectedCamera();
             }
             else
             {

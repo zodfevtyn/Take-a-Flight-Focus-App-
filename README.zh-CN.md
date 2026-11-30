@@ -11,6 +11,7 @@ TakeAFlight 是一款原生 Windows 专注计时应用。它把一次专注会�
 ## 主要特性
 
 - **原生 Windows 体验** — 基于 .NET 8 与 WPF，采用 Windows 11 圆角窗口、macOS 风格红绿灯、连续曲率面板和细腻动效。
+- **层叠航班卡组** — 最近航程像一叠登机牌：更早的航班在顶部逐层露出航司与航班号，更晚的航班在底部露出薄边；卡组底部固定距侧栏 16px，窗口变高时自动增加中间卡片。
 - **沉浸式飞行地图** — 全窗口 MapLibre 地图，包含地球放大开场、视口内加权航线、随机起飞飞机，以及 SkiaSharp 离线地球降级方案。
 - **全球地点搜索** — 支持国家、城市、机场名称、IATA、ICAO、GPS 和地方代码；结果按真实直飞航线过滤，并支持国家／城市／机场交叉匹配。
 - **先确认航线，再查询时间** — 国家或城市会先解析为具体机场对，再查询临近航班时间；国家和城市支持 A–Z 正序、倒序。
@@ -131,6 +132,8 @@ TakeAFlight/
 │     ├─ Rendering/         SkiaSharp 地球与几何算法
 │     ├─ ViewModels/        专注与飞行状态
 │     ├─ MainWindow.xaml    WPF 主界面
+│     ├─ FlightTicketCard   登机牌样式的航班卡片
+│     ├─ RecentFlightsPanel 可拖拽的层叠航班卡组
 │     └─ RenderStatsOverlay FPS 与帧耗时浮层
 ├─ tests/TakeAFlight.Tests/
 ├─ tools/                   数据与航司图标生成脚本

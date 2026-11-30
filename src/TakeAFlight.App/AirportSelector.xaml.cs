@@ -32,10 +32,16 @@ public partial class AirportSelector : UserControl
         nameof(OppositeLocation), typeof(LocationSelection), typeof(AirportSelector), new PropertyMetadata(null));
     public static readonly DependencyProperty PlaceholderTextProperty = DependencyProperty.Register(
         nameof(PlaceholderText), typeof(string), typeof(AirportSelector), new PropertyMetadata("Country, city or airport", OnPlaceholderChanged));
+    public static readonly DependencyProperty GlyphProperty = DependencyProperty.Register(
+        nameof(Glyph), typeof(string), typeof(AirportSelector), new PropertyMetadata("\U00100DF0"));
+    public static readonly DependencyProperty TrailingWidthProperty = DependencyProperty.Register(
+        nameof(TrailingWidth), typeof(double), typeof(AirportSelector), new PropertyMetadata(0d));
 
     public LocationSelection? SelectedLocation { get => (LocationSelection?)GetValue(SelectedLocationProperty); set => SetValue(SelectedLocationProperty, value); }
     public LocationSelection? OppositeLocation { get => (LocationSelection?)GetValue(OppositeLocationProperty); set => SetValue(OppositeLocationProperty, value); }
     public string PlaceholderText { get => (string)GetValue(PlaceholderTextProperty); set => SetValue(PlaceholderTextProperty, value); }
+    public string Glyph { get => (string)GetValue(GlyphProperty); set => SetValue(GlyphProperty, value); }
+    public double TrailingWidth { get => (double)GetValue(TrailingWidthProperty); set => SetValue(TrailingWidthProperty, value); }
 
     private static void OnSelectionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         => ((AirportSelector)d).RefreshSelectionText();
@@ -47,9 +53,7 @@ public partial class AirportSelector : UserControl
     {
         if (SearchBox is null)
             return;
-        SearchBox.Text = SelectedLocation is null ? "" : SelectedLocation.Kind == LocationKind.Airport
-            ? $"{SelectedLocation.Label} · {SelectedLocation.CountryCode}"
-            : $"{SelectedLocation.Label} · {SelectedLocation.Kind}";
+        SearchBox.Text = SelectedLocation?.DisplayLabel ?? "";
         SelectionText.Text = SearchBox.Text;
         SearchBox.CaretIndex = 0;
         SearchBox.ScrollToHorizontalOffset(0);

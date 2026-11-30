@@ -7,6 +7,12 @@ namespace TakeAFlight.App;
 
 public sealed class ContinuousBorder : Border
 {
+    static ContinuousBorder()
+    {
+        RenderOptions.EdgeModeProperty.OverrideMetadata(typeof(ContinuousBorder), new FrameworkPropertyMetadata(EdgeMode.Unspecified));
+        RenderOptions.BitmapScalingModeProperty.OverrideMetadata(typeof(ContinuousBorder), new FrameworkPropertyMetadata(BitmapScalingMode.HighQuality));
+    }
+
     public static readonly DependencyProperty RadiusProperty = DependencyProperty.Register(
         nameof(Radius), typeof(double), typeof(ContinuousBorder), new PropertyMetadata(18d, OnShapeChanged));
 
@@ -49,7 +55,6 @@ public sealed class ContinuousBorder : Border
     protected override void OnRender(DrawingContext drawingContext)
     {
         var geometry = ContinuousGeometry.Create(ActualWidth, ActualHeight, Radius);
-        Clip = geometry;
         if (Surface is not null)
             drawingContext.DrawGeometry(Surface, null, geometry);
         if (Outline is not null && OutlineThickness > 0)

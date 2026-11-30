@@ -1,0 +1,19 @@
+<UserControl x:Class="TakeAFlight.App.RecentFlightsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TakeAFlight.App"
+             Height="300" Background="Transparent"
+             PreviewMouseLeftButtonDown="Panel_PreviewMouseLeftButtonDown"
+             PreviewMouseMove="Panel_PreviewMouseMove"
+             PreviewMouseLeftButtonUp="Panel_PreviewMouseLeftButtonUp"
+             PreviewMouseWheel="Panel_PreviewMouseWheel">
+    <Grid>
+        <ItemsControl x:Name="Cards"
+                      Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                      Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                      ItemsSource="{Binding ItemsSource, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                      ItemTemplate="{Binding CardTemplate, RelativeSource={RelativeSource AncestorType=UserControl}}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        </ItemsControl>
+    </Grid>
+</UserControl>

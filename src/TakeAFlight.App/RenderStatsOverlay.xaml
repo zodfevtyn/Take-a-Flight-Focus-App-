@@ -3,10 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:TakeAFlight.App"
              Width="178" Height="70" IsHitTestVisible="False">
-    <local:ContinuousBorder Surface="{DynamicResource PanelBrush}" Outline="{DynamicResource BorderBrush}" Radius="14" Padding="10,8">
-        <local:ContinuousBorder.Effect>
-            <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#304B57" Opacity="0.14" />
-        </local:ContinuousBorder.Effect>
+    <Grid>
+        <local:ContinuousBorder Surface="{DynamicResource PanelBrush}" Radius="14">
+            <local:ContinuousBorder.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#304B57" Opacity="0.14" />
+            </local:ContinuousBorder.Effect>
+        </local:ContinuousBorder>
+        <local:ContinuousBorder Surface="Transparent" Outline="{DynamicResource BorderBrush}" Radius="14" Padding="10,8">
         <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
             <Grid Margin="1,0,1,5">
@@ -31,5 +34,6 @@
                 </StackPanel>
             </Grid>
         </Grid>
-    </local:ContinuousBorder>
+        </local:ContinuousBorder>
+    </Grid>
 </UserControl>

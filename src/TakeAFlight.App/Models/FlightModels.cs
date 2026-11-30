@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json.Serialization;
 using TakeAFlight.App.Services;
 
 namespace TakeAFlight.App.Models;
 
 public enum AppPage { Home, Focus, Passport }
+public enum SidebarPage { Home, Results }
 
 public sealed class Airport
 {
@@ -66,13 +68,28 @@ public sealed class FlightOption
     public required DateTime DepartureLocal { get; init; }
     public required string Source { get; init; }
     public double DistanceKm { get; init; }
+    public string OriginCity { get; set; } = "";
+    public string DestinationCity { get; set; } = "";
+    public double UtcOffsetDifference { get; set; }
     public string DepartureLabel => Departure.ToString(@"hh\:mm");
     public string ArrivalLabel => Arrival.ToString(@"hh\:mm");
+    public string DepartureCardLabel => DateTime.Today.Add(Departure).ToString("h:mmtt", CultureInfo.InvariantCulture);
+    public string ArrivalCardLabel => DateTime.Today.Add(Arrival).ToString("h:mmtt", CultureInfo.InvariantCulture);
     public string DurationLabel => $"{Route.DurationMinutes / 60}h {Route.DurationMinutes % 60:D2}m";
+    public int DurationHours => Route.DurationMinutes / 60;
+    public int DurationRemainderMinutes => Route.DurationMinutes % 60;
+    public string AircraftFlightLabel => $"{Aircraft}·{FlightNumber.Replace(" ", string.Empty)}";
+    public string UtcOffsetLabel => Math.Abs(UtcOffsetDifference) < 0.01
+        ? ""
+        : $"{(UtcOffsetDifference > 0 ? "+" : "-")}{Math.Abs(UtcOffsetDifference):0.#}";
     [JsonIgnore]
     public string? AirlineLogoLight => AirlineLogoCatalog.GetPath(Route.AirlineCode);
     [JsonIgnore]
     public string? AirlineLogoDark => AirlineLogoCatalog.GetPath(Route.AirlineCode, true);
+    [JsonIgnore]
+    public string AirlineBrandColor => AirlineColorCatalog.Get(Route.AirlineCode).BrandColor;
+    [JsonIgnore]
+    public string AirlineUsageColor => AirlineColorCatalog.Get(Route.AirlineCode).UsageColor;
     [JsonIgnore]
     public bool HasAirlineLogo => AirlineLogoLight is not null;
     [JsonIgnore]

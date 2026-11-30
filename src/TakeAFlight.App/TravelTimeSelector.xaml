@@ -1,0 +1,40 @@
+<UserControl x:Class="TakeAFlight.App.TravelTimeSelector"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TakeAFlight.App">
+    <Grid>
+        <Button x:Name="SelectorButton" Height="36" Click="SelectorButton_Click" AutomationProperties.Name="Choose travel time">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <local:ContinuousBorder Surface="#1A000000" Radius="18">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Static local:IconGlyphs.Clock}" FontFamily="{StaticResource IconFont}" FontSize="14" FontWeight="Normal" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="Travel Time" FontFamily="{StaticResource ProFont}" FontSize="14" FontWeight="SemiBold" Foreground="#4D000000" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </Grid>
+                    </local:ContinuousBorder>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+        <Popup x:Name="TimePopup" Placement="Bottom" PlacementTarget="{Binding ElementName=SelectorButton}" AllowsTransparency="True" StaysOpen="False" Width="256" VerticalOffset="6">
+            <local:ContinuousBorder Surface="White" Outline="#33888888" Radius="18" Padding="12">
+                <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.18" /></local:ContinuousBorder.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid>
+                        <TextBlock Text="HR" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="SemiBold" Foreground="#66000000" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                        <ListBox x:Name="HoursList" ItemsSource="{Binding HourOptions}" SelectedItem="{Binding FocusHours, Mode=TwoWay}" MaxHeight="180" Background="Transparent" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Item" PreviewMouseWheel="WheelList_PreviewMouseWheel" Margin="0,20,0,0">
+                            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="14" HorizontalAlignment="Center" /></DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                    <Grid Grid.Column="2">
+                        <TextBlock Text="MIN" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="SemiBold" Foreground="#66000000" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                        <ListBox x:Name="MinutesList" ItemsSource="{Binding MinuteOptions}" SelectedItem="{Binding FocusMinutePart, Mode=TwoWay}" MaxHeight="180" Background="Transparent" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Hidden" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Item" PreviewMouseWheel="WheelList_PreviewMouseWheel" Margin="0,20,0,0">
+                            <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="14" HorizontalAlignment="Center" /></DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </local:ContinuousBorder>
+        </Popup>
+    </Grid>
+</UserControl>

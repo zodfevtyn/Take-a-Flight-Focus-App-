@@ -11,6 +11,7 @@ TakeAFlight is a native Windows focus timer that turns a work session into a fli
 ## Highlights
 
 - **Native Windows experience** — Built with WPF on .NET 8, with rounded Windows 11 chrome, macOS-style window controls, smooth transitions, and a map-first layout.
+- **Stacked flight deck** — Recent journeys stack like a deck of boarding passes: earlier flights peek above with their airline and flight number, later flights peek below as thin edges, the deck stays anchored 16 px above the sidebar bottom, and extra middle cards appear as the window gets taller.
 - **Immersive flight map** — A full-window MapLibre map with an animated globe-to-map introduction, weighted ambient routes, moving aircraft, and a SkiaSharp offline globe fallback.
 - **Global location search** — Search by country, city, airport name, IATA, ICAO, GPS, or local code. Results are filtered by real direct-route connectivity and support country/city/airport cross-matching.
 - **Route-first flight lookup** — Broad locations resolve to concrete airport pairs before timetable lookup, with A–Z and reverse sorting for countries and cities.
@@ -131,6 +132,8 @@ TakeAFlight/
 │     ├─ Rendering/         SkiaSharp globe and geometry
 │     ├─ ViewModels/        Focus and flight state
 │     ├─ MainWindow.xaml    Main WPF interface
+│     ├─ FlightTicketCard   Boarding-pass style flight card
+│     ├─ RecentFlightsPanel Stacked, draggable recent-flight deck
 │     └─ RenderStatsOverlay FPS and frame-time overlay
 ├─ tests/TakeAFlight.Tests/
 ├─ tools/                   Data and airline icon generation scripts

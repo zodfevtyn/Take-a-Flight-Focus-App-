@@ -15,6 +15,7 @@ public partial class RenderStatsOverlay : UserControl
     private readonly Stopwatch timestamp = new();
     private long frameCount;
     private long lastTimestamp;
+    private long lastMapSample;
     private double displayFps;
 
     public RenderStatsOverlay()
@@ -37,10 +38,26 @@ public partial class RenderStatsOverlay : UserControl
         };
     }
 
+    public void ReportMapFrameRate(double fps)
+    {
+        if (fps <= 0)
+            return;
+        lastMapSample = Environment.TickCount64;
+        displayFps = displayFps <= 0 ? fps : displayFps * 0.35 + fps * 0.65;
+        FpsText.Text = displayFps.ToString("F0", CultureInfo.InvariantCulture);
+        FrameTimeText.Text = $"{(1000.0 / displayFps).ToString("F1", CultureInfo.InvariantCulture)} ms";
+        fpsSamples.Enqueue(fps);
+        while (fpsSamples.Count > SampleCapacity)
+            fpsSamples.Dequeue();
+        DrawGraph();
+    }
+
     private void OnRendering(object? _, EventArgs __) => frameCount++;
 
     private void OnSample(object? _, EventArgs __)
     {
+        if (Environment.TickCount64 - lastMapSample < 1200)
+            return;
         var now = timestamp.ElapsedMilliseconds;
         var elapsed = Math.Max(1, now - lastTimestamp);
         lastTimestamp = now;

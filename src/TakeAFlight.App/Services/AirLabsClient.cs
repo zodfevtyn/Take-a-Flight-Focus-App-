@@ -53,7 +53,10 @@ public sealed class AirLabsClient(HttpClient http)
                     Aircraft = ReadString(item, "aircraft_type", "Aircraft TBD"),
                     DepartureLocal = DateTime.Today + departure,
                     Source = "AirLabs live timetable",
-                    DistanceKm = distanceKm
+                    DistanceKm = distanceKm,
+                    OriginCity = origin.CityEnglish,
+                    DestinationCity = destination.CityEnglish,
+                    UtcOffsetDifference = destination.UtcOffset - origin.UtcOffset
                 });
             }
         }

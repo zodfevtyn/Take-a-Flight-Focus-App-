@@ -59,14 +59,26 @@ public sealed class MainViewModel : INotifyPropertyChanged
             passportRecords.Add(record);
         }
         foreach (var route in store.LoadRecentRoutes().OrderByDescending(r => r.LastUsedAt))
+        {
+            BackfillFlightDisplay(route.Flight);
             recentRoutes.Add(route);
+        }
+        if (recentRoutes.Count < 10)
+            SeedRecentRoutes();
         RefreshPassportStats();
         UpdateTheme();
         timer.Tick += (_, _) => Tick();
         timer.Start();
         SearchCommand = new RelayCommand(async _ => await SearchAsync(), _ => !IsBusy && OriginSelection is not null && DestinationSelection is not null);
         ConfirmRouteCommand = new RelayCommand(async _ => await ConfirmRouteAsync(), _ => !IsBusy && SelectedRouteChoice is not null);
+        SelectFlightCommand = new RelayCommand(flight => SelectedFlight = flight as FlightOption, _ => FlightOptions.Count > 0);
+        CloseSidebarResultsCommand = new RelayCommand(_ => SidebarView = SidebarPage.Home);
         StartCommand = new RelayCommand(_ => StartFocus());
+        UseFlightDurationCommand = new RelayCommand(_ =>
+        {
+            if (SelectedFlight is not null)
+                FocusMinutes = SelectedFlight.Route.DurationMinutes;
+        }, _ => SelectedFlight is not null);
         PauseCommand = new RelayCommand(_ => TogglePause(), _ => Page == AppPage.Focus);
         EndCommand = new RelayCommand(_ => EndFocus());
         SetDurationCommand = new RelayCommand(p => FocusMinutes = int.Parse(p?.ToString() ?? "25"));
@@ -84,7 +96,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SaveSettingsCommand = new RelayCommand(_ => SaveSettings());
         TestConnectionCommand = new RelayCommand(async _ => await TestConnectionAsync(), _ => !IsTestingConnection);
         GoHomeCommand = new RelayCommand(_ => GoHome());
-        OpenPassportCommand = new RelayCommand(_ => { ShowArrival = false; ShowSettings = false; Page = AppPage.Passport; });
+        OpenPassportCommand = new RelayCommand(_ => { ShowArrival = false; ShowSettings = false; SidebarView = SidebarPage.Home; Page = AppPage.Passport; });
         OpenSettingsCommand = new RelayCommand(_ => { ShowSettings = true; });
         CloseSettingsCommand = new RelayCommand(_ => { ShowSettings = false; });
         CloseArrivalCommand = new RelayCommand(_ => { ShowArrival = false; GoHome(); });
@@ -99,10 +111,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
             UpdateTheme();
             SaveSettings();
         });
+        ToggleFollowAircraftCommand = new RelayCommand(_ => FollowAircraft = !FollowAircraft, _ => Page == AppPage.Focus);
+        ToggleSidebarCommand = new RelayCommand(_ => IsSidebarCollapsed = !IsSidebarCollapsed, _ => Page != AppPage.Focus);
+        ToggleMapImmersiveCommand = new RelayCommand(_ => IsMapImmersive = !IsMapImmersive, _ => Page != AppPage.Focus);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action? VisualChanged;
+    public event Action? ReuseRouteCompleted;
 
     public IReadOnlyList<Airport> Airports => airports;
     public IReadOnlyList<GlobeRoute> AmbientFlights => ambientFlights;
@@ -118,8 +134,57 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public AppPage Page
     {
         get => page;
-        set { if (Set(ref page, value)) VisualChanged?.Invoke(); }
+        set
+        {
+            if (!Set(ref page, value))
+                return;
+            OnPropertyChanged(nameof(SidebarExpanded));
+            CommandManager.InvalidateRequerySuggested();
+            VisualChanged?.Invoke();
+        }
     }
+
+    private SidebarPage sidebarView;
+    public SidebarPage SidebarView
+    {
+        get => sidebarView;
+        set
+        {
+            if (Set(ref sidebarView, value))
+                CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private bool routePreviewActive;
+    public bool RoutePreviewActive
+    {
+        get => routePreviewActive;
+        private set => Set(ref routePreviewActive, value);
+    }
+
+    private bool isSidebarCollapsed;
+    public bool IsSidebarCollapsed
+    {
+        get => isSidebarCollapsed;
+        set
+        {
+            if (Set(ref isSidebarCollapsed, value))
+                OnPropertyChanged(nameof(SidebarExpanded));
+        }
+    }
+
+    private bool isMapImmersive;
+    public bool IsMapImmersive
+    {
+        get => isMapImmersive;
+        set
+        {
+            if (Set(ref isMapImmersive, value))
+                OnPropertyChanged(nameof(SidebarExpanded));
+        }
+    }
+
+    public bool SidebarExpanded => Page != AppPage.Focus && !IsSidebarCollapsed && !IsMapImmersive;
 
     private LocationSelection? originSelection;
     public LocationSelection? OriginSelection
@@ -131,6 +196,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             ApplySelection(value, true);
             ClearRouteResults();
+            RoutePreviewActive = true;
         }
     }
 
@@ -144,6 +210,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             ApplySelection(value, false);
             ClearRouteResults();
+            RoutePreviewActive = true;
         }
     }
 
@@ -221,13 +288,45 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private int focusMinutes = 25;
+    private int focusMinutes = 60;
     public int FocusMinutes
     {
         get => focusMinutes;
-        set { if (Set(ref focusMinutes, value)) OnPropertyChanged(nameof(FocusMinutesLabel)); }
+        set
+        {
+            var normalized = Math.Clamp(value, 60, 720);
+            if (!Set(ref focusMinutes, normalized))
+                return;
+            OnPropertyChanged(nameof(FocusMinutesLabel));
+            OnPropertyChanged(nameof(TravelTimeLabel));
+            OnPropertyChanged(nameof(FocusHours));
+            OnPropertyChanged(nameof(FocusMinutePart));
+        }
     }
     public string FocusMinutesLabel => $"{focusMinutes} min";
+    public string TravelTimeLabel => focusMinutes % 60 == 0
+        ? $"{focusMinutes / 60}HR"
+        : $"{focusMinutes / 60}HR {focusMinutes % 60:D2}MIN";
+    public int FocusHours
+    {
+        get => focusMinutes / 60;
+        set
+        {
+            var normalized = Math.Clamp(value, 1, 12);
+            FocusMinutes = normalized * 60 + focusMinutes % 60;
+        }
+    }
+    public int FocusMinutePart
+    {
+        get => focusMinutes % 60;
+        set
+        {
+            var normalized = Math.Clamp((int)Math.Round(value / 5.0) * 5, 0, 55);
+            FocusMinutes = focusMinutes - focusMinutes % 60 + normalized;
+        }
+    }
+    public IReadOnlyList<int> HourOptions { get; } = Enumerable.Range(1, 12).ToArray();
+    public IReadOnlyList<int> MinuteOptions { get; } = Enumerable.Range(0, 12).Select(value => value * 5).ToArray();
 
     private bool isBusy;
     public bool IsBusy
@@ -307,14 +406,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => Set(ref elapsedLabel, value);
     }
 
-    private string clockText = DateTime.Now.ToString("HH:mm:ss");
-    public string ClockText
+    private string clockTimeText = DateTime.Now.ToString("HH:mm:ss");
+    public string ClockTimeText
     {
-        get => clockText;
-        set => Set(ref clockText, value);
+        get => clockTimeText;
+        set => Set(ref clockTimeText, value);
     }
 
-    private string dateText = DateTime.Now.ToString("MMM d, dddd", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+    private string clockPeriodText = "";
+    public string ClockPeriodText
+    {
+        get => clockPeriodText;
+        set => Set(ref clockPeriodText, value);
+    }
+
+    private string dateText = DateTime.Now.ToString("ddd, d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
     public string DateText
     {
         get => dateText;
@@ -363,6 +469,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 VisualChanged?.Invoke();
         }
     }
+
+    private bool followAircraft;
+    public bool FollowAircraft
+    {
+        get => followAircraft;
+        set
+        {
+            if (Set(ref followAircraft, value))
+                OnPropertyChanged(nameof(FollowModeLabel));
+        }
+    }
+    public string FollowModeLabel => FollowAircraft ? "Full route" : "Follow aircraft";
 
     private bool followLocalTime;
     public bool FollowLocalTime
@@ -484,7 +602,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public ICommand SearchCommand { get; }
     public ICommand ConfirmRouteCommand { get; }
+    public ICommand SelectFlightCommand { get; }
+    public ICommand CloseSidebarResultsCommand { get; }
     public ICommand StartCommand { get; }
+    public ICommand UseFlightDurationCommand { get; }
     public ICommand PauseCommand { get; }
     public ICommand EndCommand { get; }
     public ICommand SetDurationCommand { get; }
@@ -499,11 +620,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ICommand CloseArrivalCommand { get; }
     public ICommand ReuseRouteCommand { get; }
     public ICommand ToggleTimeThemeCommand { get; }
+    public ICommand ToggleFollowAircraftCommand { get; }
+    public ICommand ToggleSidebarCommand { get; }
+    public ICommand ToggleMapImmersiveCommand { get; }
 
     private async Task SearchAsync()
     {
         if (OriginSelection is null || DestinationSelection is null || OriginAirport is null || DestinationAirport is null)
             return;
+        RoutePreviewActive = true;
+        SidebarView = SidebarPage.Results;
         if (OriginSelection.Kind == LocationKind.Airport && DestinationSelection.Kind == LocationKind.Airport &&
             OriginSelection.AirportId == DestinationSelection.AirportId)
         {
@@ -547,6 +673,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private async Task SearchFlightTimesAsync(Airport origin, Airport destination)
     {
+        SidebarView = SidebarPage.Results;
         IsBusy = true;
         HasSearchError = false;
         SearchMessage = "";
@@ -679,6 +806,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         elapsedBeforePause = TimeSpan.Zero;
         IsPaused = false;
         ShowArrival = false;
+        SidebarView = SidebarPage.Home;
         Page = AppPage.Home;
         Progress = 0;
         SelectedFlight = null;
@@ -713,13 +841,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         IsPaused = false;
         ShowArrival = false;
         ShowSettings = false;
+        SidebarView = SidebarPage.Home;
         Page = AppPage.Home;
     }
 
     private void Tick()
     {
-        ClockText = DateTime.Now.ToString("HH:mm:ss");
-        DateText = DateTime.Now.ToString("MMM d, dddd", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+        var now = DateTime.Now;
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var use12Hour = culture.DateTimeFormat.ShortTimePattern.Contains('h');
+        ClockTimeText = now.ToString(use12Hour ? "%h:mm:ss" : "%H:mm:ss", culture);
+        ClockPeriodText = use12Hour ? now.ToString(" tt", culture) : "";
+        DateText = now.ToString("ddd, d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
         UpdateTheme();
         if (Page != AppPage.Focus || completionTriggered)
             return;
@@ -808,9 +941,37 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (existing is not null)
             recentRoutes.Remove(existing);
         recentRoutes.Insert(0, new RecentRoute { Flight = flight, DistanceKm = distance, LastUsedAt = DateTime.Now });
-        while (recentRoutes.Count > 6)
+        while (recentRoutes.Count > 10)
             recentRoutes.RemoveAt(recentRoutes.Count - 1);
         store.SaveRecentRoutes(recentRoutes);
+    }
+
+    private void BackfillFlightDisplay(FlightOption flight)
+    {
+        var origin = catalog.FindAirport(flight.Route.Origin);
+        var destination = catalog.FindAirport(flight.Route.Destination);
+        flight.OriginCity = origin?.CityEnglish ?? WorldAirports.FindAirport(flight.Route.Origin)?.Municipality ?? flight.Route.Origin;
+        flight.DestinationCity = destination?.CityEnglish ?? WorldAirports.FindAirport(flight.Route.Destination)?.Municipality ?? flight.Route.Destination;
+        flight.UtcOffsetDifference = (destination?.UtcOffset ?? 0) - (origin?.UtcOffset ?? 0);
+    }
+
+    private void SeedRecentRoutes()
+    {
+        string[][] routes =
+        [
+            ["PVG", "HND"], ["PVG", "ICN"], ["SHA", "HND"], ["HKG", "BKK"], ["SIN", "KUL"],
+            ["PVG", "NRT"], ["PEK", "HND"], ["TPE", "HND"], ["HKG", "SIN"], ["BKK", "KUL"]
+        ];
+        foreach (var pair in routes)
+        {
+            if (recentRoutes.Count >= 10)
+                break;
+            if (recentRoutes.Any(recent => recent.Flight.Route.Origin == pair[0] && recent.Flight.Route.Destination == pair[1]))
+                continue;
+            var flight = catalog.FindFlights(pair[0], pair[1], TimeOnly.FromTimeSpan(requestedDeparture), DateTime.Today).FirstOrDefault();
+            if (flight is not null)
+                RememberRoute(flight);
+        }
     }
 
     private void ReuseRoute(RecentRoute recent)
@@ -824,6 +985,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         FlightOptions.Clear();
         FlightOptions.Add(recent.Flight);
         SelectedFlight = recent.Flight;
+        SidebarView = SidebarPage.Results;
         Page = AppPage.Home;
         ShowArrival = false;
         SearchMessage = "Route restored from your recent journeys";
@@ -832,6 +994,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         recentRoutes.Remove(recent);
         recentRoutes.Insert(0, updated);
         store.SaveRecentRoutes(recentRoutes);
+        ReuseRouteCompleted?.Invoke();
     }
 
     private double DistanceFor(FlightOption flight)

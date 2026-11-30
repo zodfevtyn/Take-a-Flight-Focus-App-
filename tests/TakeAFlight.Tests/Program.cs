@@ -48,17 +48,22 @@ Check("country and city search are classified and alphabetically sorted", () =>
     var search = new LocationSearchService(WorldAirportRepository.Instance);
     var countries = search.Search("United", null);
     var country = countries.Single(result => result.Kind == LocationKind.Country && result.Selection.CountryCode == "US");
+    Assert(country.Title == "United States", "Country should display its name");
     Assert(country.Airports.Count > 50, "US route airports missing");
     Assert(country.Cities.Select(city => city.Title).SequenceEqual(country.Cities.Select(city => city.Title).OrderBy(name => name, StringComparer.OrdinalIgnoreCase)), "Cities are not A-Z");
     var cities = search.Search("Shang", null);
-    Assert(cities.Any(result => result.Kind == LocationKind.City && result.Selection.Label == "Shanghai"), "City search missing Shanghai");
+    var shanghai = cities.Single(result => result.Kind == LocationKind.City && result.Selection.Label == "Shanghai");
+    Assert(shanghai.Subtitle == "China", "City should display its country name");
+    Assert(shanghai.Selection.DisplayLabel == "Shanghai · China", "Selected city should display city and country");
     Assert(cities.Where(result => result.Kind == LocationKind.City).All(result => result.Airports.Count >= 1), "City result has no airports");
 });
 
 Check("airport names and partial codes return matching airports", () =>
 {
     var search = new LocationSearchService(WorldAirportRepository.Instance);
-    Assert(search.Search("Narita", null).Any(result => result.Kind == LocationKind.Airport && result.Selection.AirportId == WorldAirportRepository.Instance.FindAirport("NRT")!.Id), "Airport name search failed");
+    var narita = search.Search("Narita", null).Single(result => result.Kind == LocationKind.Airport && result.Selection.AirportId == WorldAirportRepository.Instance.FindAirport("NRT")!.Id);
+    Assert(narita.Title.Contains("Narita", StringComparison.OrdinalIgnoreCase), "Airport search results should keep the full airport name");
+    Assert(narita.Selection.DisplayLabel == "Tokyo · NRT", "Selected airport should display city and code");
     Assert(search.Search("pv", null).Any(result => result.Kind == LocationKind.Airport && result.Code == "PVG"), "Partial code search failed");
     var ascending = search.Search("United", null).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
     var reverse = search.Search("United", null, descending: true).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
@@ -92,6 +97,18 @@ Check("country, city, and airport selections resolve cross-level direct routes",
     Assert(search.ResolveRoutes(pvg, japan).Count > 0, "Airport-country route missing");
     Assert(search.ResolveRoutes(japan, china).Count == search.ResolveRoutes(china, japan).Count, "Reverse country search differs");
     Assert(search.ResolveRoutes(shanghai, tokyo).Any(choice => choice.Origin.IataCode == "SHA" && choice.Destination.IataCode == "HND"), "Shanghai-Tokyo airport pair missing");
+});
+
+Check("route preview can request the complete direct network", () =>
+{
+    var search = new LocationSearchService(WorldAirportRepository.Instance);
+    var china = LocationSelection.Country("CN", "China");
+    var japan = LocationSelection.Country("JP", "Japan");
+    var all = search.ResolveRoutes(china, japan, 0);
+    var limited = search.ResolveRoutes(china, japan, 3);
+    Assert(all.Count >= limited.Count, "Unlimited route query returned fewer routes");
+    Assert(limited.Count == 3, $"Expected three limited routes, got {limited.Count}");
+    Assert(all.Count > 3, "Country network preview should include more than three direct routes");
 });
 
 Check("local airline logo catalog resolves known brands and falls back safely", () =>
@@ -138,6 +155,17 @@ Check("route distance uses great-circle kilometers", () =>
     Assert(distance > 1700 && distance < 1800, $"Unexpected PVG-HND distance: {distance}");
     var flights = catalog.FindFlights("PVG", "HND", new TimeOnly(18, 0), new DateTime(2026, 11, 28));
     Assert(flights.All(f => Math.Abs(f.DistanceKm - distance) < 0.001), "Flight options are missing route distance");
+    Assert(flights[0].OriginCity == "Shanghai" && flights[0].DestinationCity == "Tokyo", "Flight card cities are missing");
+    Assert(flights[0].DepartureCardLabel == "6:20PM" && flights[0].ArrivalCardLabel == "8:40PM", "Flight card times are not formatted for display");
+    Assert(flights[0].UtcOffsetLabel == "+1", "Flight card timezone difference is missing");
+});
+
+Check("airline color catalog preserves brand and readable usage colors", () =>
+{
+    var color = AirlineColorCatalog.Get("CX");
+    Assert(color.BrandColor == "#005D63", "Cathay brand color missing");
+    Assert(color.UsageColor == "#005D63", "Cathay usage color missing");
+    Assert(AirlineColorCatalog.Get("ZZ").UsageColor == "#595959", "Unknown airline color fallback failed");
 });
 
 Check("local-time theme follows day phases", () =>

@@ -1,0 +1,260 @@
+[
+  {
+    "code": "AA",
+    "brandColor": "#E02527",
+    "usageColor": "#E02527",
+    "sourceFile": "AA.png"
+  },
+  {
+    "code": "AC",
+    "brandColor": "#F01428",
+    "usageColor": "#EB1427",
+    "sourceFile": "AC.png"
+  },
+  {
+    "code": "AF",
+    "brandColor": "#FF0000",
+    "usageColor": "#EE0000",
+    "sourceFile": "AF.png"
+  },
+  {
+    "code": "AI",
+    "brandColor": "#FED9A0",
+    "usageColor": "#877455",
+    "sourceFile": "AI.png"
+  },
+  {
+    "code": "AR",
+    "brandColor": "#0080BE",
+    "usageColor": "#007DBA",
+    "sourceFile": "AR.png"
+  },
+  {
+    "code": "AS",
+    "brandColor": "#01426A",
+    "usageColor": "#01426A",
+    "sourceFile": "AS.png"
+  },
+  {
+    "code": "AV",
+    "brandColor": "#FF0000",
+    "usageColor": "#EE0000",
+    "sourceFile": "AV.png"
+  },
+  {
+    "code": "AY",
+    "brandColor": "#0C0243",
+    "usageColor": "#0C0243",
+    "sourceFile": "AY.png"
+  },
+  {
+    "code": "B6",
+    "brandColor": "#0000AA",
+    "usageColor": "#0000AA",
+    "sourceFile": "B6.png"
+  },
+  {
+    "code": "BA",
+    "brandColor": "#CE210F",
+    "usageColor": "#CE210F",
+    "sourceFile": "BA.png"
+  },
+  {
+    "code": "BR",
+    "brandColor": "#009944",
+    "usageColor": "#00893D",
+    "sourceFile": "BR.png"
+  },
+  {
+    "code": "CA",
+    "brandColor": "#ED1C24",
+    "usageColor": "#E91C23",
+    "sourceFile": "CA.png"
+  },
+  {
+    "code": "CX",
+    "brandColor": "#005D63",
+    "usageColor": "#005D63",
+    "sourceFile": "CX.png"
+  },
+  {
+    "code": "CZ",
+    "brandColor": "#0093D0",
+    "usageColor": "#007EB3",
+    "sourceFile": "CZ.png"
+  },
+  {
+    "code": "DL",
+    "brandColor": "#E31837",
+    "usageColor": "#E31837",
+    "sourceFile": "DL.png"
+  },
+  {
+    "code": "DY",
+    "brandColor": "#E5212D",
+    "usageColor": "#E5212D",
+    "sourceFile": "DY.png"
+  },
+  {
+    "code": "EI",
+    "brandColor": "#82C341",
+    "usageColor": "#57822B",
+    "sourceFile": "EI.png"
+  },
+  {
+    "code": "EK",
+    "brandColor": "#D71921",
+    "usageColor": "#D71921",
+    "sourceFile": "EK.png"
+  },
+  {
+    "code": "ET",
+    "brandColor": "#557C39",
+    "usageColor": "#557C39",
+    "sourceFile": "ET.png"
+  },
+  {
+    "code": "IB",
+    "brandColor": "#DC1C2E",
+    "usageColor": "#DC1C2E",
+    "sourceFile": "IB.png"
+  },
+  {
+    "code": "ITA",
+    "brandColor": "#006643",
+    "usageColor": "#006643",
+    "sourceFile": "ITA.png"
+  },
+  {
+    "code": "JL",
+    "brandColor": "#CC0000",
+    "usageColor": "#CC0000",
+    "sourceFile": "JL.png"
+  },
+  {
+    "code": "KE",
+    "brandColor": "#051766",
+    "usageColor": "#051766",
+    "sourceFile": "KE.png"
+  },
+  {
+    "code": "KL",
+    "brandColor": "#009FD9",
+    "usageColor": "#007FAE",
+    "sourceFile": "KL.png"
+  },
+  {
+    "code": "KQ",
+    "brandColor": "#ED1C24",
+    "usageColor": "#E91C23",
+    "sourceFile": "KQ.png"
+  },
+  {
+    "code": "LA",
+    "brandColor": "#1B0088",
+    "usageColor": "#1B0088",
+    "sourceFile": "LA.png"
+  },
+  {
+    "code": "LH",
+    "brandColor": "#05164D",
+    "usageColor": "#05164D",
+    "sourceFile": "LH.png"
+  },
+  {
+    "code": "LO",
+    "brandColor": "#252668",
+    "usageColor": "#252668",
+    "sourceFile": "LO.png"
+  },
+  {
+    "code": "LX",
+    "brandColor": "#CF0A2C",
+    "usageColor": "#CF0A2C",
+    "sourceFile": "LX.png"
+  },
+  {
+    "code": "MU",
+    "brandColor": "#DF0011",
+    "usageColor": "#DF0011",
+    "sourceFile": "MU.png"
+  },
+  {
+    "code": "NH",
+    "brandColor": "#00146E",
+    "usageColor": "#00146E",
+    "sourceFile": "NH.png"
+  },
+  {
+    "code": "NZ",
+    "brandColor": "#000000",
+    "usageColor": "#000000",
+    "sourceFile": "NZ.png"
+  },
+  {
+    "code": "OS",
+    "brandColor": "#D81E05",
+    "usageColor": "#D81E05",
+    "sourceFile": "OS.png"
+  },
+  {
+    "code": "QF",
+    "brandColor": "#DF0000",
+    "usageColor": "#DF0000",
+    "sourceFile": "QF.png"
+  },
+  {
+    "code": "QR",
+    "brandColor": "#662046",
+    "usageColor": "#662046",
+    "sourceFile": "QR.png"
+  },
+  {
+    "code": "SK",
+    "brandColor": "#000099",
+    "usageColor": "#000099",
+    "sourceFile": "SK.png"
+  },
+  {
+    "code": "SQ",
+    "brandColor": "#F99F1C",
+    "usageColor": "#A56913",
+    "sourceFile": "SQ.png"
+  },
+  {
+    "code": "TG",
+    "brandColor": "#FFCC00",
+    "usageColor": "#907300",
+    "sourceFile": "TG.png"
+  },
+  {
+    "code": "TK",
+    "brandColor": "#C90019",
+    "usageColor": "#C90019",
+    "sourceFile": "TK.png"
+  },
+  {
+    "code": "TP",
+    "brandColor": "#BFD730",
+    "usageColor": "#6F7D1C",
+    "sourceFile": "TP.png"
+  },
+  {
+    "code": "UA",
+    "brandColor": "#1414D2",
+    "usageColor": "#1414D2",
+    "sourceFile": "UA.png"
+  },
+  {
+    "code": "VN",
+    "brandColor": "#D99E09",
+    "usageColor": "#996F06",
+    "sourceFile": "VN.png"
+  },
+  {
+    "code": "VS",
+    "brandColor": "#DA0530",
+    "usageColor": "#DA0530",
+    "sourceFile": "VS.png"
+  }
+]

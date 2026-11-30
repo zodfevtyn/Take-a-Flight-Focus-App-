@@ -34,6 +34,7 @@
     <EmbeddedResource Include="Assets\WorldData\world-airports.txt" />
     <EmbeddedResource Include="Assets\WorldData\world-routes.txt" />
     <EmbeddedResource Include="Assets\Airlines\available-logos.txt" />
+    <EmbeddedResource Include="Assets\Airlines\airline-colors.json" />
     <Resource Include="Assets\Airlines\*.png" />
     <Content Include="Assets\Airlines\SoaringSymbols-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Airlines\SoaringSymbols-DISCLAIMER.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

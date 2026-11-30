@@ -4,10 +4,61 @@ html, body, #map {
     margin: 0;
     overflow: hidden;
     background: #f6f8f9;
+    text-rendering: geometricPrecision;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+#sidebar-glass {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    bottom: 8px;
+    width: 288px;
+    border-radius: 24px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: blur(28px) saturate(120%);
+    -webkit-backdrop-filter: blur(28px) saturate(120%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s ease;
+    z-index: 1;
+}
+
+#sidebar-glass.visible {
+    opacity: 1;
+}
+
+#glass-overlays {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.glass-island {
+    position: absolute;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, .60);
+    border: 1px solid rgba(136, 136, 136, .20);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .20);
+    backdrop-filter: blur(28px) saturate(140%);
+    -webkit-backdrop-filter: blur(28px) saturate(140%);
+    opacity: 0;
+    transform: scale(.985);
+    transition: opacity .18s ease, transform .18s ease;
+}
+
+.glass-island.visible {
+    opacity: 1;
+    transform: none;
 }
 
 #loading {
     position: absolute;
+    z-index: 3;
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);

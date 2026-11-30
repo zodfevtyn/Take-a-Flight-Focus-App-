@@ -3,23 +3,22 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:TakeAFlight.App">
     <Grid>
-        <local:ContinuousBorder Surface="{DynamicResource PanelRaisedBrush}" Outline="{DynamicResource BorderBrush}" Radius="14" Height="54">
+        <local:ContinuousBorder Surface="#1A000000" Radius="18" Height="36">
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="38" /></Grid.ColumnDefinitions>
-                <TextBox x:Name="SearchBox" Grid.Column="0" Margin="13,0,4,0" VerticalContentAlignment="Center"
-                         Background="Transparent" BorderThickness="0" Foreground="Transparent" FontSize="13"
-                         FontFamily="{StaticResource MonoFont}" CaretBrush="Transparent"
+                <Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /><ColumnDefinition Width="{Binding TrailingWidth, RelativeSource={RelativeSource AncestorType=UserControl}}" /></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Glyph, RelativeSource={RelativeSource AncestorType=UserControl}}" FontFamily="{StaticResource IconFont}" FontSize="14" FontWeight="Normal" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <TextBox x:Name="SearchBox" Grid.Column="1" Margin="8,0,12,0" VerticalContentAlignment="Center"
+                         Background="Transparent" BorderThickness="0" Foreground="Transparent" FontSize="14"
+                         FontFamily="{StaticResource ProFont}" CaretBrush="Transparent"
                          GotFocus="OnGotFocus" IsReadOnly="True" Cursor="Hand" />
-                <TextBlock x:Name="SelectionText" Grid.Column="0" Margin="13,0,4,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextBrush}" FontSize="13" FontFamily="{StaticResource MonoFont}"
+                <TextBlock x:Name="SelectionText" Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center"
+                           Foreground="Black" FontSize="14" FontWeight="SemiBold" FontFamily="{StaticResource ProFont}"
                            TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
-                <TextBlock x:Name="Placeholder" Grid.Column="0" Margin="14,0,4,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource MutedBrush}" FontSize="13" IsHitTestVisible="False" Text="Country, city or airport" />
-                <TextBlock Grid.Column="1" Text="{x:Static local:IconGlyphs.Chevron}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Foreground="{DynamicResource MutedBrush}" FontFamily="{StaticResource ProFont}" FontSize="14" IsHitTestVisible="False" />
+                <TextBlock x:Name="Placeholder" Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center"
+                           Foreground="#4D000000" FontSize="14" FontWeight="SemiBold" FontFamily="{StaticResource ProFont}" IsHitTestVisible="False" Text="Country, city or airport" />
             </Grid>
         </local:ContinuousBorder>
-        <Popup x:Name="ResultsPopup" Placement="Bottom" AllowsTransparency="True" StaysOpen="False" Width="590" HorizontalOffset="-1" VerticalOffset="6">
+        <Popup x:Name="ResultsPopup" Placement="Bottom" PlacementTarget="{Binding ElementName=SearchBox}" AllowsTransparency="True" StaysOpen="False" Width="590" HorizontalOffset="-1" VerticalOffset="6">
             <local:ContinuousBorder Surface="{DynamicResource PanelBrush}" Outline="{DynamicResource BorderBrush}" Radius="17" Padding="10">
                 <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="10" Direction="270" Color="#738B94" Opacity="0.2" /></Border.Effect>
                 <Grid>
@@ -71,9 +70,7 @@
                                                 <Style.Triggers><DataTrigger Binding="{Binding Kind}" Value="Airport"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding Kind}" Value="City"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
                                             </Style>
                                         </Grid.Style>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="54" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Code}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <StackPanel>
                                             <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource MutedBrush}" FontSize="9" Margin="0,3,0,0" />
                                             <ItemsControl ItemsSource="{Binding DisplayAirports}" Margin="0,5,0,0">
@@ -105,26 +102,31 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </Grid.Style>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="1.5*" /></Grid.ColumnDefinitions>
                                         <StackPanel>
-                                            <TextBlock Text="CITIES" Foreground="{DynamicResource MutedBrush}" FontSize="8" Margin="0,0,0,5" />
-                                            <ItemsControl ItemsSource="{Binding Cities}">
-                                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" FontSize="11" Margin="0,2,0,0" /></DataTemplate></ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="16,0,0,0">
-                                            <TextBlock Text="AIRPORTS · CODE" Foreground="{DynamicResource MutedBrush}" FontSize="8" Margin="0,0,0,5" />
-                                            <ItemsControl ItemsSource="{Binding DisplayAirports}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Grid Margin="0,2,0,0">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
-                                                            <TextBlock Text="{Binding Name}" FontSize="10" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Grid.Column="1" Text="{Binding DisplayCode}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="10" HorizontalAlignment="Right" />
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Margin="1,0,0,7" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="1.5*" /></Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="CITIES" Foreground="{DynamicResource MutedBrush}" FontSize="8" Margin="0,0,0,5" />
+                                                    <ItemsControl ItemsSource="{Binding Cities}">
+                                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" FontSize="11" Margin="0,2,0,0" /></DataTemplate></ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="16,0,0,0">
+                                                    <TextBlock Text="AIRPORTS · CODE" Foreground="{DynamicResource MutedBrush}" FontSize="8" Margin="0,0,0,5" />
+                                                    <ItemsControl ItemsSource="{Binding DisplayAirports}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Margin="0,2,0,0">
+                                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="48" /></Grid.ColumnDefinitions>
+                                                                    <TextBlock Text="{Binding Name}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding DisplayCode}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="10" HorizontalAlignment="Right" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Grid>
                                         </StackPanel>
                                     </Grid>
                                 </Grid>

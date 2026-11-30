@@ -1,0 +1,53 @@
+<UserControl x:Class="TakeAFlight.App.FlightTicketCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TakeAFlight.App">
+    <Button Width="256" Height="112" Cursor="Hand" Focusable="False"
+            DataContext="{Binding Flight, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            Command="{Binding Command, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            CommandParameter="{Binding CommandParameter, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            AutomationProperties.Name="{Binding AutomationName, RelativeSource={RelativeSource AncestorType=UserControl}}">
+        <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter /></ControlTemplate></Button.Template>
+        <Grid>
+            <local:ContinuousBorder Surface="White" Radius="20">
+                <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.18" /></local:ContinuousBorder.Effect>
+            </local:ContinuousBorder>
+            <local:ContinuousBorder Surface="Transparent" Outline="#33000000" Radius="20">
+                <Canvas Width="256" Height="112">
+                    <Grid Canvas.Left="8" Canvas.Top="8" Width="24" Height="24">
+                        <Image Source="{Binding AirlineLogoLight}" Stretch="Uniform" />
+                        <TextBlock Text="{Binding AirlineBadge}" FontFamily="{StaticResource MonoFont}" FontSize="9" FontWeight="SemiBold" Foreground="#168C7C" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers><DataTrigger Binding="{Binding HasAirlineLogo}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                    <TextBlock Canvas.Right="8" Canvas.Top="8" Width="200" Height="24" Text="{Binding AircraftFlightLabel}" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold" Foreground="Black" TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                    <TextBlock Canvas.Left="10" Canvas.Top="40" Width="72" Height="24" Text="{Binding Route.Origin}" FontFamily="{StaticResource MonoFont}" FontSize="20" FontWeight="Normal" Foreground="{Binding AirlineUsageColor}" />
+                    <TextBlock Canvas.Left="174" Canvas.Top="40" Width="72" Height="24" Text="{Binding Route.Destination}" FontFamily="{StaticResource MonoFont}" FontSize="20" FontWeight="Normal" Foreground="{Binding AirlineUsageColor}" TextAlignment="Right" />
+                    <TextBlock Canvas.Left="10" Canvas.Top="64" Width="72" Height="16" Text="{Binding OriginCity}" FontFamily="{StaticResource ProFont}" FontSize="12" FontWeight="Medium" Foreground="Black" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Canvas.Left="174" Canvas.Top="64" Width="72" Height="16" Text="{Binding DestinationCity}" FontFamily="{StaticResource ProFont}" FontSize="12" FontWeight="Medium" Foreground="Black" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+
+                    <Canvas Canvas.Left="54" Canvas.Top="50" Width="148" Height="12">
+                        <Path Data="M 0,12 C 37,-2 111,-2 148,12" Stroke="#BDBDBD" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" />
+                        <local:OutlinedGlyph Canvas.Left="62" Canvas.Top="-11" Width="24" Height="24"
+                                              Text="{x:Static local:IconGlyphs.Airplane}" FontFamily="{StaticResource IconFont}"
+                                              FontSize="18" Foreground="#BDBDBD" Stroke="White" StrokeThickness="3" />
+                    </Canvas>
+
+                    <TextBlock Canvas.Left="10" Canvas.Bottom="8" Width="72" Height="14" Text="{Binding DepartureCardLabel}" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold" Foreground="Black" VerticalAlignment="Center" />
+                    <TextBlock Canvas.Bottom="8" Width="256" Height="15" TextAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}" Foreground="Black" LineHeight="15">
+                        <Run Text="{Binding DurationHours, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" /><Run Text="HR " FontSize="10" FontWeight="SemiBold" /><Run Text="{Binding DurationRemainderMinutes, Mode=OneWay}" FontSize="14" FontWeight="SemiBold" /><Run Text="MIN" FontSize="10" FontWeight="SemiBold" />
+                    </TextBlock>
+                    <StackPanel Canvas.Right="10" Canvas.Bottom="8" Height="14" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding UtcOffsetLabel}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="#99000000" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding ArrivalCardLabel}" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold" Foreground="Black" />
+                    </StackPanel>
+                </Canvas>
+            </local:ContinuousBorder>
+        </Grid>
+    </Button>
+</UserControl>

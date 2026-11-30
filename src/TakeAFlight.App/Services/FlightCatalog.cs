@@ -288,7 +288,10 @@ public sealed class FlightCatalog
                     Aircraft = route.Aircraft,
                     DepartureLocal = date.Date + departure,
                     Source = "Offline demo timetable",
-                    DistanceKm = distanceKm
+                    DistanceKm = distanceKm,
+                    OriginCity = originAirport.CityEnglish,
+                    DestinationCity = destinationAirport.CityEnglish,
+                    UtcOffsetDifference = destinationAirport.UtcOffset - originAirport.UtcOffset
                 };
             }))
             .OrderBy(f => CircularMinuteDistance(f.Departure.TotalMinutes, requestedTime.ToTimeSpan().TotalMinutes))
@@ -327,7 +330,10 @@ public sealed class FlightCatalog
                 Aircraft = "Schedule unavailable",
                 DepartureLocal = date.Date + departure,
                 Source = "Static route · estimated times, not a live timetable",
-                DistanceKm = distance
+                DistanceKm = distance,
+                OriginCity = origin.Municipality,
+                DestinationCity = destination.Municipality,
+                UtcOffsetDifference = 0
             };
         }).ToArray();
     }

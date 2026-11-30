@@ -36,7 +36,7 @@ public sealed class LocationSearchService(WorldAirportRepository repository)
         return (descending ? ordered.Reverse() : ordered).ToArray();
     }
 
-    public IReadOnlyList<RouteChoice> ResolveRoutes(LocationSelection origin, LocationSelection destination)
+    public IReadOnlyList<RouteChoice> ResolveRoutes(LocationSelection origin, LocationSelection destination, int limit = 100)
     {
         var origins = repository.RouteAirportsFor(origin);
         var destinations = repository.RouteAirportsFor(destination);
@@ -58,13 +58,12 @@ public sealed class LocationSearchService(WorldAirportRepository repository)
                 });
             }
         }
-        return choices
+        var resolved = choices
             .GroupBy(choice => (choice.Origin.Id, choice.Destination.Id))
             .Select(group => group.First())
             .OrderBy(choice => choice.DistanceKm)
-            .ThenBy(choice => choice.Label)
-            .Take(100)
-            .ToArray();
+            .ThenBy(choice => choice.Label);
+        return (limit > 0 ? resolved.Take(limit) : resolved).ToArray();
     }
 
     private HashSet<int> GetEligibleAirports(LocationSelection? opposite)
@@ -110,7 +109,7 @@ public sealed class LocationSearchService(WorldAirportRepository repository)
             .GroupBy(airport => (airport.CountryCode.ToUpperInvariant(), airport.Municipality.ToUpperInvariant()))
             .OrderBy(group => group.First().Municipality)
             .Select(group => new LocationSearchResult(
-                LocationSelection.Place(group.First().CountryCode, group.First().Municipality),
+                LocationSelection.Place(group.First().CountryCode, group.First().Municipality, group.First().CountryName),
                 group.OrderBy(airport => airport.Name, StringComparer.OrdinalIgnoreCase).ToArray())
             {
                 Descending = descending
