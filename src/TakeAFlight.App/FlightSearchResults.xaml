@@ -1,0 +1,109 @@
+<UserControl x:Class="TakeAFlight.App.FlightSearchResults"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TakeAFlight.App">
+    <Grid Margin="0,60,0,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="68" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="16,0" Width="256" HorizontalAlignment="Left">
+            <TextBlock Text="Choose a flight" FontFamily="{StaticResource ProFont}" FontSize="24" FontWeight="Bold" Foreground="Black" />
+            <Grid Margin="0,26,0,0">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding SearchOriginCode}" FontFamily="{StaticResource MonoFont}" FontSize="24" FontWeight="Normal" Foreground="Black" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{x:Static local:IconGlyphs.Airplane}" FontFamily="{StaticResource IconFont}"
+                           FontSize="18" FontWeight="Normal" Foreground="#BDBDBD" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding SearchDestinationCode}" FontFamily="{StaticResource MonoFont}" FontSize="24" FontWeight="Normal"
+                           Foreground="Black" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Row="1" Text="{Binding SearchOriginName}" FontFamily="{StaticResource ProFont}" FontSize="14" FontWeight="Medium"
+                           Foreground="Black" Margin="0,1,3,0" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SearchDistanceLabel}" FontFamily="{StaticResource MonoFont}"
+                           FontSize="12" FontWeight="Medium" Foreground="#66000000" Margin="0,1,0,0" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SearchDestinationName}" FontFamily="{StaticResource ProFont}" FontSize="14"
+                           FontWeight="Medium" Foreground="Black" Margin="3,1,0,0" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+            </Grid>
+            <TextBlock FontFamily="{StaticResource ProFont}" FontSize="16" FontWeight="Medium" Foreground="Black" Margin="0,26,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Text" Value="{Binding FlightOptions.Count, StringFormat={}{0} flights in Search}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding FlightOptions.Count}" Value="1">
+                                <Setter Property="Text" Value="1 flight in Search" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="Visibility" Value="Hidden" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Text="{Binding SearchMessage}" FontFamily="{StaticResource ProFont}" FontSize="11"
+                       TextWrapping="Wrap" Foreground="#9E4147">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Setter Property="Margin" Value="0,8,0,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasSearchError}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,16,0,0">
+            <local:RecentFlightsPanel x:Name="ResultCards" CenterCardStack="True" ItemsSource="{Binding FlightOptions}">
+                <local:RecentFlightsPanel.CardTemplate>
+                    <DataTemplate>
+                        <local:FlightTicketCard Flight="{Binding}" ToolTip="{Binding DetailsSource}"
+                                                SelectedFlight="{Binding DataContext.SelectedFlight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                Command="{Binding DataContext.SelectFlightCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                DoubleClickCommand="{Binding DataContext.StartFlightCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" AutomationName="{Binding AircraftFlightLabel}" />
+                    </DataTemplate>
+                </local:RecentFlightsPanel.CardTemplate>
+            </local:RecentFlightsPanel>
+            <TextBlock Text="Searching…" FontSize="14" Foreground="#66000000" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsHitTestVisible="False">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers><MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsBusy}" Value="True" />
+                                <Condition Binding="{Binding FlightOptions.Count}" Value="0" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger></Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,0,2,15" VerticalAlignment="Bottom" Height="36">
+            <Button x:Name="StartFocusButton" Command="{Binding StartCommand}" HorizontalAlignment="Center" Cursor="Hand"
+                    AutomationProperties.Name="Start" FontFamily="{StaticResource ProFont}" FontSize="14" FontWeight="Medium">
+                <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter /></ControlTemplate></Button.Template>
+                <Grid>
+                    <local:OutsideShadow CasterBrush="#33000000" Radius="18">
+                        <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="15" ShadowDepth="6" Direction="270" Color="Black" Opacity="0.25" /></local:OutsideShadow.Shadow>
+                    </local:OutsideShadow>
+                    <local:ContinuousBorder x:Name="StartSurface" Surface="#33000000" Radius="18" Padding="18,0">
+                        <StackPanel x:Name="StartLabel" Opacity="0.60" Orientation="Horizontal"
+                                    VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="Start" Foreground="White" VerticalAlignment="Center" />
+                            <TextBlock Text="{x:Static local:IconGlyphs.StartFlight}" FontFamily="{StaticResource IconFont}"
+                                       Foreground="White" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <TextBlock.LayoutTransform><RotateTransform Angle="90" /></TextBlock.LayoutTransform>
+                            </TextBlock>
+                        </StackPanel>
+                    </local:ContinuousBorder>
+                </Grid>
+            </Button>
+            <Button Content="{x:Static local:IconGlyphs.FlightSettings}" Style="{DynamicResource ResultsRoundButton}"
+                    HorizontalAlignment="Right" Margin="0,0,15,0" Focusable="False"
+                    AutomationProperties.Name="Flight settings" ToolTip="Flight settings" />
+        </Grid>
+    </Grid>
+</UserControl>

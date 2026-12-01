@@ -45,7 +45,7 @@ public sealed class FlightFocusOverlay : Canvas
         drawingContext.DrawGeometry(Brush(shadowColor, 13), null, OffsetGeometry(card, 0, 8, radius));
         drawingContext.DrawGeometry(Brush(shadowColor, 20), null, OffsetGeometry(card, 0, 3, radius));
         drawingContext.DrawGeometry(Brush(palette.Panel), null, geometry);
-        drawingContext.DrawGeometry(null, new Pen(Brush(palette.Border), 1), geometry);
+        ContinuousGeometry.DrawInsideOutline(drawingContext, geometry, Brush(palette.Border), 1);
 
         if (cardWidth < 560)
             return;
@@ -61,7 +61,9 @@ public sealed class FlightFocusOverlay : Canvas
         var progress = Math.Clamp(model.Progress, 0, 1);
 
         DrawText(drawingContext, IconGlyphs.Airplane, left + 22, top + 19, 19, accent, false, FontWeights.Normal);
-        DrawText(drawingContext, $"{flight.Aircraft} · {flight.FlightNumber}", left + 49, top + 22, 14, text);
+        var aircraft = flight.AircraftDisplayName;
+        var flightLabel = aircraft.Length == 0 ? flight.FlightNumber : $"{aircraft} · {flight.FlightNumber}";
+        DrawText(drawingContext, flightLabel, left + 49, top + 22, 14, text);
         DrawText(drawingContext, model.RemainingLabel, left + cardWidth / 2, top + 16, 39, text, true, FontWeights.Light, TextAlignment.Center);
         DrawText(drawingContext, $"{model.FocusMinutes} min focus", left + cardWidth / 2, top + 62, 10, muted, false, FontWeights.Normal, TextAlignment.Center);
         DrawText(drawingContext, RouteDistance.Format(model.CurrentSession?.DistanceKm ?? flight.DistanceKm), left + cardWidth - 22, top + 21, 20, text, true, FontWeights.Normal, TextAlignment.Right);

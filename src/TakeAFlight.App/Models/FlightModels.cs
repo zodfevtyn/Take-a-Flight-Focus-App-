@@ -67,6 +67,7 @@ public sealed class FlightOption
     public required string Aircraft { get; init; }
     public required DateTime DepartureLocal { get; init; }
     public required string Source { get; init; }
+    public bool AircraftIsEstimated { get; init; }
     public double DistanceKm { get; init; }
     public string OriginCity { get; set; } = "";
     public string DestinationCity { get; set; } = "";
@@ -78,7 +79,42 @@ public sealed class FlightOption
     public string DurationLabel => $"{Route.DurationMinutes / 60}h {Route.DurationMinutes % 60:D2}m";
     public int DurationHours => Route.DurationMinutes / 60;
     public int DurationRemainderMinutes => Route.DurationMinutes % 60;
-    public string AircraftFlightLabel => $"{Aircraft}·{FlightNumber.Replace(" ", string.Empty)}";
+    [JsonIgnore]
+    public string AircraftDisplayName
+    {
+        get
+        {
+            var name = Aircraft?.Trim() switch
+            {
+                null or "" or "Aircraft TBD" or "Schedule unavailable" => "",
+                "A19N" => "A319neo", "A20N" => "A320neo", "A21N" => "A321neo",
+                "A332" => "A330-200", "A333" => "A330-300", "A338" => "A330-800", "A339" => "A330-900",
+                "A359" => "A350-900", "A35K" => "A350-1000", "A388" => "A380-800",
+                "B37M" => "B737 MAX 7", "B38M" => "B737 MAX 8", "B39M" => "B737 MAX 9",
+                "B736" => "B737-600", "B737" => "B737-700", "B738" => "B737-800", "B739" => "B737-900",
+                "B752" => "B757-200", "B753" => "B757-300", "B763" => "B767-300", "B764" => "B767-400",
+                "B772" => "B777-200", "B77L" => "B777-200LR", "B773" => "B777-300", "B77W" => "B777-300ER",
+                "B788" => "B787-8", "B789" => "B787-9", "B78X" => "B787-10",
+                "BCS1" => "A220-100", "BCS3" => "A220-300", "E75L" or "E75S" => "E175",
+                "CRJ7" => "CRJ700", "CRJ9" => "CRJ900",
+                var type => type
+            };
+            return AircraftIsEstimated && name.Length > 0 ? "≈" + name : name;
+        }
+    }
+
+    public string AircraftFlightLabel
+    {
+        get
+        {
+            var aircraft = AircraftDisplayName;
+            var number = FlightNumber.Replace(" ", string.Empty);
+            return aircraft.Length == 0 ? number : $"{aircraft}·{number}";
+        }
+    }
+
+    [JsonIgnore]
+    public string DetailsSource => AircraftIsEstimated ? Source + " · reference aircraft from demo catalog" : Source;
     public string UtcOffsetLabel => Math.Abs(UtcOffsetDifference) < 0.01
         ? ""
         : $"{(UtcOffsetDifference > 0 ? "+" : "-")}{Math.Abs(UtcOffsetDifference):0.#}";

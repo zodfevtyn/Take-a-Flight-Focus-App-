@@ -58,9 +58,6 @@ public sealed class ContinuousBorder : Border
         if (Surface is not null)
             drawingContext.DrawGeometry(Surface, null, geometry);
         if (Outline is not null && OutlineThickness > 0)
-        {
-            var pen = new Pen(Outline, OutlineThickness);
-            drawingContext.DrawGeometry(null, pen, geometry);
-        }
+            ContinuousGeometry.DrawInsideOutline(drawingContext, geometry, Outline, OutlineThickness);
     }
 }

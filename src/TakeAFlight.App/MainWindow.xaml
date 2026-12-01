@@ -22,39 +22,6 @@
         <BooleanToVisibilityConverter x:Key="BoolVisibility" />
         <local:ProgressToMarginConverter x:Key="ProgressMargin" />
         <local:ProgressToWidthConverter x:Key="ProgressWidth" />
-        <Style x:Key="FlightResults" TargetType="ListBox">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
-            <Setter Property="ItemContainerStyle">
-                <Setter.Value>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="Margin" Value="0,0,0,7" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <local:ContinuousBorder x:Name="ItemRoot" Surface="{DynamicResource PanelRaisedBrush}" Outline="{DynamicResource BorderBrush}" Radius="15" Padding="12">
-                                        <ContentPresenter />
-                                    </local:ContinuousBorder>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="ItemRoot" Property="Surface" Value="{DynamicResource HoverBrush}" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="ItemRoot" Property="Surface" Value="{DynamicResource PanelRaisedBrush}" />
-                                            <Setter TargetName="ItemRoot" Property="Outline" Value="{DynamicResource AccentBrush}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style x:Key="AirlineMark" TargetType="ContentControl">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
@@ -146,9 +113,10 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <local:ContinuousBorder Surface="{TemplateBinding Background}" Radius="18">
-                                <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.20" /></local:ContinuousBorder.Effect>
-                            </local:ContinuousBorder>
+                            <local:OutsideShadow CasterBrush="{TemplateBinding Background}" Radius="18">
+                                <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.20" /></local:OutsideShadow.Shadow>
+                            </local:OutsideShadow>
+                            <local:ContinuousBorder Surface="{TemplateBinding Background}" Radius="18" />
                             <local:ContinuousBorder Surface="Transparent" Outline="{TemplateBinding BorderBrush}" Radius="18">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </local:ContinuousBorder>
@@ -170,9 +138,10 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <local:ContinuousBorder Surface="{TemplateBinding Background}" Radius="18">
-                                <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.20" /></local:ContinuousBorder.Effect>
-                            </local:ContinuousBorder>
+                            <local:OutsideShadow CasterBrush="{TemplateBinding Background}" Radius="18">
+                                <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.20" /></local:OutsideShadow.Shadow>
+                            </local:OutsideShadow>
+                            <local:ContinuousBorder Surface="{TemplateBinding Background}" Radius="18" />
                             <local:ContinuousBorder Surface="Transparent" Outline="{TemplateBinding BorderBrush}" Radius="18">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                             </local:ContinuousBorder>
@@ -181,16 +150,45 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="ResultsRoundButton" TargetType="Button" BasedOn="{StaticResource GlassCircleButton}">
+            <Setter Property="Background" Value="#33FFFFFF" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <local:OutsideShadow CasterBrush="{TemplateBinding Background}" Radius="18">
+                                <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="15" ShadowDepth="6" Direction="270" Color="Black" Opacity="0.25" /></local:OutsideShadow.Shadow>
+                            </local:OutsideShadow>
+                            <local:ContinuousBorder Surface="{TemplateBinding Background}" Outline="{TemplateBinding BorderBrush}" Radius="18">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </local:ContinuousBorder>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="SidebarToolButton" TargetType="Button">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
+            <Setter Property="Height" Value="36" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontSize" Value="17pt" />
             <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Foreground" Value="Black" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="BlackSearchButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
             <Setter Property="Height" Value="36" />
@@ -233,7 +231,8 @@
                                             Palette="{Binding Palette}"
                                             OriginSelection="{Binding OriginSelection}"
                                             DestinationSelection="{Binding DestinationSelection}"
-                                            RoutePreviewActive="{Binding RoutePreviewActive}" />
+                                            RoutePreviewActive="{Binding RoutePreviewActive}"
+                                            HasSearchFlights="{Binding HasSearchFlights}" />
                     <local:GlobeControl x:Name="Globe"
                                         SelectedFlight="{Binding SelectedFlight}"
                                         Progress="{Binding Progress}"
@@ -253,22 +252,20 @@
                 <Button x:Name="MaximizeTraffic" Style="{StaticResource TrafficButton}" Background="#28C840" Content="{x:Static local:IconGlyphs.Maximize}" Margin="8,0,0,0" Click="Maximize_Click" />
             </StackPanel>
             <Button x:Name="SidebarBackButton" Command="{Binding CloseSidebarResultsCommand}"
-                    Width="24" Height="24" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,22,0,0" Panel.ZIndex="330"
-                    Background="Transparent" BorderThickness="0" Visibility="Collapsed" Cursor="Hand"
-                    AutomationProperties.Name="Back to flight search" ToolTip="Back">
-                <Path Data="M 15,4 L 7,12 L 15,20" Stroke="Black" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="18" Height="18" />
-            </Button>
-            <Grid x:Name="SidebarToolbar" Width="88" Height="36" HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="300">
+                    Content="{x:Static local:IconGlyphs.BackToSearch}" Style="{StaticResource ResultsRoundButton}"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,16,0,0" Panel.ZIndex="330"
+                    Visibility="Collapsed" AutomationProperties.Name="Back to flight search" ToolTip="Back" />
+            <Grid x:Name="SidebarToolbar" Height="36" HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="300">
                 <Grid.RenderTransform><TranslateTransform x:Name="SidebarToolbarTransform" X="200" Y="16" /></Grid.RenderTransform>
-                <local:ContinuousBorder x:Name="SidebarToolbarSurface" Surface="#33FFFFFF" Radius="18">
-                    <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.20" /></local:ContinuousBorder.Effect>
-                </local:ContinuousBorder>
+                <local:OutsideShadow CasterBrush="{Binding Surface, ElementName=SidebarToolbarSurface}" Radius="18">
+                    <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="15" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.25" /></local:OutsideShadow.Shadow>
+                </local:OutsideShadow>
+                <local:ContinuousBorder x:Name="SidebarToolbarSurface" Surface="#33FFFFFF" Radius="18" />
                 <local:ContinuousBorder x:Name="SidebarToolbarOutline" Surface="Transparent" Outline="#33888888" Radius="18">
-                    <Grid Margin="12,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="16" /><ColumnDefinition Width="24" /></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="10,0">
                         <Button Content="{x:Static local:IconGlyphs.More}" Command="{Binding OpenSettingsCommand}" Style="{StaticResource SidebarToolButton}" AutomationProperties.Name="Settings" />
-                        <Button Grid.Column="2" Content="{x:Static local:IconGlyphs.Sidebar}" Command="{Binding ToggleSidebarCommand}" Style="{StaticResource SidebarToolButton}" AutomationProperties.Name="Toggle sidebar" />
-                    </Grid>
+                        <Button Margin="16,0,0,0" Content="{x:Static local:IconGlyphs.Sidebar}" Command="{Binding ToggleSidebarCommand}" Style="{StaticResource SidebarToolButton}" AutomationProperties.Name="Toggle sidebar" />
+                    </StackPanel>
                 </local:ContinuousBorder>
             </Grid>
             <Grid x:Name="ClockPanel" Margin="296,16,0,0" MouseLeftButtonDown="Header_MouseLeftButtonDown" Panel.ZIndex="200">
@@ -323,23 +320,22 @@
                     <SolidColorBrush x:Key="AccentBrush" Color="#168C7C" />
                     <SolidColorBrush x:Key="GoldBrush" Color="#B97B25" />
                 </Grid.Resources>
-                <Border x:Name="SidebarShadow" Background="#99FFFFFF" CornerRadius="24">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="30" ShadowDepth="10" Direction="270" Color="#000000" Opacity="0.24" />
-                    </Border.Effect>
-                </Border>
+                <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24" RoundedCorners="True">
+                    <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="28" ShadowDepth="0" Color="Black" Opacity="0.16" /></local:OutsideShadow.Shadow>
+                </local:OutsideShadow>
+                <Border Background="#99FFFFFF" CornerRadius="24" IsHitTestVisible="False" />
                 <Border x:Name="SidebarSurface" Background="Transparent" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="24">
                     <Grid x:Name="SidebarPageHost" ClipToBounds="True">
                         <Canvas x:Name="SidebarPages" Width="288">
                             <Canvas.RenderTransform><TranslateTransform x:Name="SidebarPagesTransform" X="0" /></Canvas.RenderTransform>
                             <Grid x:Name="SidebarHomePage" Width="288" Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}" Canvas.Left="0">
                                 <ScrollViewer x:Name="SidebarHomeScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Padding="0,60,0,0" ScrollChanged="SidebarScroll_ScrollChanged">
-                                    <StackPanel Margin="16,0">
+                                    <StackPanel x:Name="HomeSidebarContent" Margin="16,0">
                                         <TextBlock Text="Focus" FontFamily="{StaticResource ProFont}" FontSize="24" FontWeight="Bold" Foreground="Black" />
                                         <StackPanel x:Name="HomeFormPanel" Margin="0,28,0,0">
-                                            <local:AirportSelector x:Name="OriginSelector" SelectedLocation="{Binding OriginSelection, Mode=TwoWay}" OppositeLocation="{Binding DestinationSelection}" PlaceholderText="Departure" Glyph="{x:Static local:IconGlyphs.Departure}" />
+                                            <local:AirportSelector x:Name="OriginSelector" SelectedLocation="{Binding OriginSelection, Mode=TwoWay}" PlaceholderText="Departure" Glyph="{x:Static local:IconGlyphs.Departure}" OpenRequested="AirportSelector_OpenRequested" />
                                             <Grid Margin="0,16,0,0">
-                                                <local:AirportSelector x:Name="DestinationSelector" SelectedLocation="{Binding DestinationSelection, Mode=TwoWay}" OppositeLocation="{Binding OriginSelection}" PlaceholderText="Arrival" Glyph="{x:Static local:IconGlyphs.Arrival}" TrailingWidth="36" />
+                                                <local:AirportSelector x:Name="DestinationSelector" SelectedLocation="{Binding DestinationSelection, Mode=TwoWay}" PlaceholderText="Arrival" Glyph="{x:Static local:IconGlyphs.Arrival}" TrailingWidth="36" OpenRequested="AirportSelector_OpenRequested" />
                                                 <Button Content="{x:Static local:IconGlyphs.Swap}" Command="{Binding SwapCommand}" HorizontalAlignment="Right" VerticalAlignment="Center" Width="36" Height="36"
                                                         Background="Transparent" BorderThickness="0" FontFamily="{StaticResource IconFont}" FontSize="16" FontWeight="Normal" Foreground="Black" Cursor="Hand" AutomationProperties.Name="Swap origin and destination" />
                                             </Grid>
@@ -377,7 +373,7 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <TextBlock x:Name="RecentFlightsTitle" Text="Recent 10 flights" FontFamily="{StaticResource ProFont}" FontSize="16" FontWeight="Medium" Foreground="Black" Margin="0,24,0,16" />
-                                        <local:RecentFlightsPanel x:Name="HomeFlightsPanel" Width="288" Height="300" Margin="-16,0" ItemsSource="{Binding RecentRoutes}">
+                                        <local:RecentFlightsPanel x:Name="HomeFlightsPanel" Width="288" Height="300" Margin="-16,0" ItemsSource="{Binding RecentRoutes}" StartWithTopStack="True">
                                             <local:RecentFlightsPanel.CardTemplate>
                                                 <DataTemplate>
                                                     <local:FlightTicketCard Flight="{Binding Flight}"
@@ -390,83 +386,9 @@
                                 </ScrollViewer>
                             </Grid>
 
-                            <Grid x:Name="SidebarResultsPage" Width="288" Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}" Canvas.Left="288" IsHitTestVisible="False">
-                                <ScrollViewer x:Name="SidebarResultsScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Padding="0,60,0,16" ScrollChanged="SidebarScroll_ScrollChanged">
-                                    <StackPanel Margin="16,0">
-                                        <TextBlock Text="Choose flight" FontFamily="{StaticResource ProFont}" FontSize="24" FontWeight="Bold" Foreground="Black" />
-                                        <TextBlock Text="{Binding FlightRouteLabel}" FontFamily="{StaticResource MonoFont}" FontSize="13" Foreground="{DynamicResource AccentBrush}" Margin="0,8,0,0" />
-                                        <TextBlock Text="DESIRED DEPARTURE" Style="{StaticResource FieldLabel}" Margin="0,24,0,7" />
-                                        <local:ContinuousBorder Surface="#1A000000" Radius="18" Height="36">
-                                            <TextBox x:Name="ResultsDepartureBox" Text="{Binding DepartureTimeText, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource MonoFont}" FontSize="14" Padding="12,0" VerticalContentAlignment="Center" PreviewTextInput="TimeBox_PreviewTextInput" />
-                                        </local:ContinuousBorder>
-                                        <Button Content="Update flights" Command="{Binding SearchCommand}" Style="{StaticResource NavButton}" HorizontalAlignment="Right" Padding="8,3" FontSize="10" Margin="0,4,0,0" AutomationProperties.Name="Update flight times" />
-                                        <TextBlock Text="{Binding SearchMessage}" Visibility="{Binding SearchMessage, Converter={StaticResource EmptyVisibility}}" FontSize="10" TextWrapping="Wrap" LineHeight="17" Margin="2,9,2,0" Foreground="{DynamicResource MutedBrush}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
-                                                    <Setter Property="FontSize" Value="10" />
-                                                    <Setter Property="LineHeight" Value="17" />
-                                                    <Style.Triggers><DataTrigger Binding="{Binding HasSearchError}" Value="True"><Setter Property="Foreground" Value="#C45B52" /></DataTrigger></Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-
-                                        <StackPanel Margin="0,18,0,0">
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                    <Style.Triggers><DataTrigger Binding="{Binding RouteChoices.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
-                                                </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Text="MATCHING DIRECT ROUTES" Style="{StaticResource FieldLabel}" />
-                                            <ListBox ItemsSource="{Binding RouteChoices}" SelectedItem="{Binding SelectedRouteChoice, Mode=TwoWay}" Style="{StaticResource FlightResults}" MaxHeight="150" Margin="0,7,0,0">
-                                                <ListBox.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                            <StackPanel>
-                                                                <TextBlock Text="{Binding Label}" FontFamily="{StaticResource MonoFont}" FontSize="12" />
-                                                                <TextBlock Text="{Binding CityLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="9" Margin="0,3,0,0" />
-                                                            </StackPanel>
-                                                            <TextBlock Grid.Column="1" Text="{Binding DistanceKm, StringFormat={}{0:N0} km}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="10" VerticalAlignment="Center" />
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ListBox.ItemTemplate>
-                                            </ListBox>
-                                            <Button Content="Use this route" Command="{Binding ConfirmRouteCommand}" Style="{StaticResource AccentButton}" Height="36" Margin="0,7,0,0" AutomationProperties.Name="Confirm selected route" />
-                                        </StackPanel>
-
-                                        <TextBlock Text="AVAILABLE FLIGHTS" Style="{StaticResource FieldLabel}" Margin="0,22,0,10" />
-                                        <local:RecentFlightsPanel Width="288" Margin="-16,0" Height="440" ItemsSource="{Binding FlightOptions}">
-                                            <local:RecentFlightsPanel.CardTemplate>
-                                                <DataTemplate>
-                                                    <local:FlightTicketCard Flight="{Binding}"
-                                                                            Command="{Binding DataContext.SelectFlightCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                            CommandParameter="{Binding}" AutomationName="{Binding AircraftFlightLabel}" />
-                                                </DataTemplate>
-                                            </local:RecentFlightsPanel.CardTemplate>
-                                        </local:RecentFlightsPanel>
-
-                                        <StackPanel Visibility="{Binding SelectedFlight, Converter={StaticResource NullVisibility}}" Margin="0,18,0,0">
-                                            <local:ContinuousBorder Surface="#FFFFFF" Outline="#33000000" Radius="20" Padding="12">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding AirlineLabel}" FontSize="11" FontWeight="SemiBold" />
-                                                        <TextBlock Text="{Binding FlightRouteLabel}" FontFamily="{StaticResource MonoFont}" FontSize="16" Margin="0,5,0,0" />
-                                                        <TextBlock Text="{Binding FlightNumberLabel}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="9" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-                                                        <TextBlock Text="{Binding FlightDurationLabel}" FontSize="20" FontWeight="Light" />
-                                                        <TextBlock Text="{Binding SelectedDistanceLabel}" Foreground="{DynamicResource MutedBrush}" FontFamily="{StaticResource MonoFont}" FontSize="9" HorizontalAlignment="Right" Margin="0,4,0,0" />
-                                                    </StackPanel>
-                                                </Grid>
-                                            </local:ContinuousBorder>
-                                            <Button x:Name="UseFlightDurationButton" Content="{Binding FlightDurationLabel, StringFormat=Use flight time ({0})}" Command="{Binding UseFlightDurationCommand}" Style="{StaticResource NavButton}" HorizontalAlignment="Left" Padding="0,0,0,3" FontSize="10" Margin="0,7,0,0" AutomationProperties.Name="Use actual flight duration" />
-                                            <Button x:Name="StartFocusButton" Content="Begin focus  →" Command="{Binding StartCommand}" Style="{StaticResource AccentButton}" Height="36" Margin="0,8,0,0" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </Grid>
+                            <local:FlightSearchResults x:Name="SidebarResultsPage" Width="288"
+                                                       Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                                                       SelectedFlight="{Binding SelectedFlight}" Canvas.Left="288" IsHitTestVisible="False" />
                         </Canvas>
                         <Rectangle x:Name="SidebarTopFade" Height="52" VerticalAlignment="Top" IsHitTestVisible="False" Panel.ZIndex="50"
                                    RadiusX="24" RadiusY="24" Opacity="0">
@@ -480,6 +402,7 @@
                     </Grid>
                 </Border>
             </Grid>
+            <local:AirportPicker x:Name="AirportMenu" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Panel.ZIndex="180" />
             <Grid x:Name="HomePage">
                 <Grid.Style>
                     <Style TargetType="Grid">

@@ -8,7 +8,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using TakeAFlight.App.Models;
@@ -27,6 +26,12 @@ public partial class MainWindow : Window
     private bool immersiveWindowActive;
     private bool manualMaximized;
     private Rect manualRestoreBounds;
+    private AirportSelector? airportMenuTarget;
+    private bool resizeUpdateQueued;
+    private bool? sidebarToolbarUsesGlass;
+#if DEBUG
+    private static readonly bool captureDebugVisuals = Environment.GetEnvironmentVariable("TAKEAFLIGHT_CAPTURE_DEBUG_VISUALS") == "1";
+#endif
 
     public MainWindow()
     {
@@ -35,6 +40,16 @@ public partial class MainWindow : Window
         viewModel.IsSidebarCollapsed = false;
         viewModel.IsMapImmersive = false;
         DataContext = viewModel;
+        AirportMenu.Confirmed += ConfirmAirportSelection;
+        AirportMenu.Dismissed += CloseAirportMenu;
+        Root.PreviewMouseDown += (_, _) =>
+        {
+            if (airportMenuTarget is not null && !AirportMenu.IsMouseOver && !OriginSelector.IsMouseOver && !DestinationSelector.IsMouseOver)
+                CloseAirportMenu();
+        };
+        HomeSidebarContent.Margin = new Thickness(16, 0, 16, PanelBottomGap - SidebarSurface.BorderThickness.Bottom);
+        viewModel.RecentRoutes.CollectionChanged += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AdjustHomeCardViewport));
         VectorMap.MapReady += PresentVectorMapAsync;
         VectorMap.MapFailed += _ =>
         {
@@ -42,14 +57,26 @@ public partial class MainWindow : Window
             UpdateChromeVisibility();
         };
         VectorMap.FrameRateUpdated += fps => RenderStatsOverlay.ReportMapFrameRate(fps);
-        viewModel.ReuseRouteCompleted += ScrollResultsToStart;
+        viewModel.ReuseRouteCompleted += SidebarResultsPage.ResetPosition;
+        viewModel.FlightOptions.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                SidebarResultsPage.ResetPosition();
+        };
         SidebarPageHost.SizeChanged += (_, _) => UpdateSidebarClip();
+        SidebarToolbar.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && e.NewSize.Width > 0)
+            {
+                PositionSidebarToolbar();
+                ScheduleGlassUpdate();
+            }
+        };
         viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.Page))
             {
-                OriginSelector.ClosePopup();
-                DestinationSelector.ClosePopup();
+                CloseAirportMenu();
                 UpdateChromeVisibility();
                 AnimatePage();
             }
@@ -61,15 +88,20 @@ public partial class MainWindow : Window
                 UpdateChromeVisibility();
             }
             if (e.PropertyName == nameof(MainViewModel.SidebarView))
+            {
+                CloseAirportMenu();
                 AnimateSidebarPage();
-            if (e.PropertyName is nameof(MainViewModel.SearchMessage) or nameof(MainViewModel.HasSearchError) or nameof(MainViewModel.RouteChoices))
+            }
+            if (e.PropertyName is nameof(MainViewModel.SearchMessage) or nameof(MainViewModel.HasSearchError))
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AdjustHomeCardViewport));
             if (e.PropertyName == nameof(MainViewModel.Palette))
                 ApplyTheme();
-            if (e.PropertyName == nameof(MainViewModel.ShowArrival) && viewModel.ShowArrival)
+#if DEBUG
+            if (captureDebugVisuals && e.PropertyName == nameof(MainViewModel.ShowArrival) && viewModel.ShowArrival)
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => CaptureDebugVisual("arrival")));
-            if (e.PropertyName == nameof(MainViewModel.ShowSettings) && viewModel.ShowSettings)
+            if (captureDebugVisuals && e.PropertyName == nameof(MainViewModel.ShowSettings) && viewModel.ShowSettings)
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => CaptureDebugVisual("settings")));
+#endif
             if (e.PropertyName is nameof(MainViewModel.ShowArrival) or nameof(MainViewModel.ShowSettings))
                 UpdateChromeVisibility();
         };
@@ -85,12 +117,7 @@ public partial class MainWindow : Window
             UpdateSidebarTopFade();
             UpdateGlassIslands();
         }));
-        SizeChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-        {
-            UpdateSidebarClip();
-            AdjustHomeCardViewport();
-            UpdateGlassIslands();
-        }));
+        SizeChanged += (_, _) => QueueResizeUpdate();
         StateChanged += (_, _) => UpdateChromeVisibility();
         ApplyTheme();
         AnimatePage();
@@ -288,8 +315,8 @@ public partial class MainWindow : Window
         var sidebarExpanded = viewModel.SidebarExpanded;
         var mapVisible = (viewModel.Page != AppPage.Passport || immersive) && !viewModel.ShowSettings && !viewModel.ShowArrival;
         var usesMapGlass = UseMapGlass();
-        SidebarShadow.Background = new SolidColorBrush(Colors.White) { Opacity = 0.60 };
-        SidebarShadow.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 8, Direction = 270, Color = Colors.Black, Opacity = 0.16 };
+        if (!sidebarExpanded || viewModel.ShowSettings || viewModel.ShowArrival)
+            CloseAirportMenu();
         SidebarSurface.Background = Brushes.Transparent;
         SidebarSurface.BorderBrush = new SolidColorBrush(Colors.White) { Opacity = 0.20 };
         ConfigureGlassButtons(usesMapGlass);
@@ -300,7 +327,7 @@ public partial class MainWindow : Window
         FlightHeaderControls.Visibility = focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
         FlightHeaderControls.IsHitTestVisible = focus && !immersive;
         SidebarToolbar.Visibility = !focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
-        SidebarBackButton.Visibility = !focus && !immersive && viewModel.SidebarView == SidebarPage.Results ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSidebarBackButton();
         TrafficLights.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
         ImmersiveExitButton.Visibility = immersive ? Visibility.Visible : Visibility.Collapsed;
         RenderStatsOverlay.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
@@ -312,7 +339,8 @@ public partial class MainWindow : Window
         AnimateTranslate(FocusPageTransform, 0, focus ? 0 : 1000);
         var maximizePad = WindowState == WindowState.Maximized ? 8.0 : 0.0;
         Sidebar.Margin = new Thickness(8 + maximizePad, 8 + maximizePad, 8, 8);
-        AnimateTranslate(SidebarToolbarTransform, sidebarExpanded ? 200 : 96, 16);
+        SidebarBackButton.Margin = new Thickness(96 + maximizePad, 16, 0, 0);
+        PositionSidebarToolbar();
         AnimateTranslate(TrafficLightsTransform, 28 + maximizePad, 28 + maximizePad);
         AnimateSidebar();
         VectorMap.Visibility = mapVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -369,6 +397,20 @@ public partial class MainWindow : Window
         glassTimer.Start();
     }
 
+    private void QueueResizeUpdate()
+    {
+        if (resizeUpdateQueued)
+            return;
+        resizeUpdateQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            resizeUpdateQueued = false;
+            AdjustHomeCardViewport();
+            PositionAirportMenu();
+            UpdateGlassIslands();
+        }));
+    }
+
     private void UpdateGlassIslands()
     {
         var enabled = UseMapGlass();
@@ -389,7 +431,10 @@ public partial class MainWindow : Window
         AddGlassIsland(islands, EndFocusButton, "end");
         if (toolbarIsland)
             AddGlassIsland(islands, SidebarToolbar, "sidebar-tools", 18);
-        VectorMap.GlassIslands = islands;
+        if (airportMenuTarget is not null)
+            AddGlassIsland(islands, AirportMenu, "airport-picker", 24);
+        if (VectorMap.GlassIslands is not { } previous || !previous.SequenceEqual(islands))
+            VectorMap.GlassIslands = islands;
     }
 
     private Rect SettledSidebarRect()
@@ -401,8 +446,19 @@ public partial class MainWindow : Window
         return new Rect(position.X - offsetX, position.Y, Sidebar.ActualWidth, Sidebar.ActualHeight);
     }
 
+    private void PositionSidebarToolbar()
+    {
+        var width = SidebarToolbar.ActualWidth;
+        if (viewModel.SidebarExpanded && width <= 0)
+            return;
+        AnimateTranslate(SidebarToolbarTransform, viewModel.SidebarExpanded ? 288 - width : 96, 16);
+    }
+
     private void SetSidebarToolbarGlass(bool glass)
     {
+        if (sidebarToolbarUsesGlass == glass)
+            return;
+        sidebarToolbarUsesGlass = glass;
         SidebarToolbarSurface.Surface = glass ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
         SidebarToolbarOutline.Outline = glass ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x33, 0x88, 0x88, 0x88));
     }
@@ -423,20 +479,81 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void ScrollResultsToStart()
+    private void SidebarScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        await Task.Delay(380);
-        SidebarResultsScroll?.ScrollToEnd();
+        UpdateSidebarTopFade();
+        if (sender == SidebarHomeScroll && PositionAirportMenu())
+            ScheduleGlassUpdate();
     }
 
-    private void SidebarScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
-        => UpdateSidebarTopFade();
+    private void AirportSelector_OpenRequested(object sender, RoutedEventArgs e)
+    {
+        if (sender is not AirportSelector selector)
+            return;
+        if (airportMenuTarget == selector)
+        {
+            CloseAirportMenu();
+            return;
+        }
+
+        airportMenuTarget = selector;
+        PositionAirportMenu();
+        AirportMenu.BeginAnimation(OpacityProperty, null);
+        AirportMenu.Visibility = Visibility.Visible;
+        AirportMenu.IsHitTestVisible = true;
+        AirportMenu.Open(selector.PlaceholderText, selector.Glyph, selector.SelectedLocation);
+        ScheduleGlassUpdate();
+    }
+
+    private bool PositionAirportMenu()
+    {
+        if (airportMenuTarget is null)
+            return false;
+        var left = Sidebar.TranslatePoint(new Point(Sidebar.ActualWidth, 0), Root).X + 16;
+        var top = airportMenuTarget.TranslatePoint(new Point(), Root).Y - AirportPicker.TitleHeight;
+        top = Math.Clamp(top, 0, Math.Max(0, Root.ActualHeight - AirportMenu.Height));
+        var margin = new Thickness(left, top, 0, 0);
+        if (AirportMenu.Margin == margin)
+            return false;
+        AirportMenu.Margin = margin;
+        return true;
+    }
+
+    private void ConfirmAirportSelection(LocationSelection? selection)
+    {
+        if (airportMenuTarget is { } selector)
+            selector.SelectedLocation = selection;
+        if (selection is not null)
+            CloseAirportMenu();
+    }
+
+    private void CloseAirportMenu()
+    {
+        if (airportMenuTarget is null)
+            return;
+        airportMenuTarget = null;
+        AirportMenu.CancelSearch();
+        AirportMenu.IsHitTestVisible = false;
+        if (AirportMenu.IsKeyboardFocusWithin)
+            Keyboard.ClearFocus();
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160));
+        fade.Completed += (_, _) =>
+        {
+            if (airportMenuTarget is null)
+            {
+                AirportMenu.Visibility = Visibility.Collapsed;
+                AirportMenu.BeginAnimation(OpacityProperty, null);
+            }
+        };
+        AirportMenu.BeginAnimation(OpacityProperty, fade);
+        ScheduleGlassUpdate();
+    }
 
     private void UpdateSidebarTopFade()
     {
         if (SidebarTopFade is null)
             return;
-        var active = viewModel.SidebarView == SidebarPage.Results ? SidebarResultsScroll : SidebarHomeScroll;
+        var active = viewModel.SidebarView == SidebarPage.Home ? SidebarHomeScroll : null;
         var opacity = active is null ? 0 : Math.Clamp(active.VerticalOffset / 12.0, 0, 1);
         SidebarTopFade.Opacity = opacity;
     }
@@ -456,19 +573,12 @@ public partial class MainWindow : Window
             var viewport = SidebarHomeScroll.ActualHeight;
             var formBottom = HomeFormPanel.TranslatePoint(new Point(0, HomeFormPanel.ActualHeight), SidebarHomeScroll).Y + SidebarHomeScroll.VerticalOffset;
             var titleHeight = RecentFlightsTitle.ActualHeight;
-            var count = HomeFlightsPanel.ItemsSource is System.Collections.ICollection collection ? collection.Count : 0;
-            var available = viewport - formBottom - TitleMinGap - titleHeight - TitlePanelGap - PanelBottomGap;
-            var contentHeight = count > 0 ? RecentFlightsPanel.FittedHeight(available, count) : RecentFlightsPanel.MinimumHeight;
-            var spacer = Math.Max(TitleMinGap, viewport - formBottom - titleHeight - contentHeight - TitlePanelGap - PanelBottomGap);
-            if (available > 0 && ActualHeight > 0)
-            {
-                var required = Math.Ceiling(ActualHeight - available + RecentFlightsPanel.MinimumHeight);
-                if (required > MinHeight && required <= 1000)
-                    MinHeight = required;
-            }
-            if (Math.Abs(HomeFlightsPanel.Height - contentHeight) > 0.5)
+            var roomForCardsAndSpacer = viewport - formBottom - titleHeight - TitlePanelGap - HomeSidebarContent.Margin.Bottom;
+            var contentHeight = HomeFlightsPanel.FittedHeight(roomForCardsAndSpacer - TitleMinGap, viewModel.RecentRoutes.Count);
+            var spacer = Math.Max(TitleMinGap, roomForCardsAndSpacer - contentHeight);
+            if (HomeFlightsPanel.Height != contentHeight)
                 HomeFlightsPanel.Height = contentHeight;
-            if (Math.Abs(RecentFlightsTitle.Margin.Top - spacer) > 0.5)
+            if (Math.Abs(RecentFlightsTitle.Margin.Top - spacer) > 0.01)
                 RecentFlightsTitle.Margin = new Thickness(0, spacer, 0, TitlePanelGap);
         }
         catch (InvalidOperationException)
@@ -506,7 +616,8 @@ public partial class MainWindow : Window
         page.RenderTransform = translate;
         var opacityAnimation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
 #if DEBUG
-        opacityAnimation.Completed += (_, _) => CaptureDebugVisual(viewModel.Page.ToString().ToLowerInvariant());
+        if (captureDebugVisuals)
+            opacityAnimation.Completed += (_, _) => CaptureDebugVisual(viewModel.Page.ToString().ToLowerInvariant());
 #endif
         page.BeginAnimation(OpacityProperty, opacityAnimation);
         translate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -518,9 +629,7 @@ public partial class MainWindow : Window
         var results = viewModel.SidebarView == SidebarPage.Results;
         SidebarHomePage.IsHitTestVisible = !results;
         SidebarResultsPage.IsHitTestVisible = results;
-        SidebarBackButton.Visibility = viewModel.Page != AppPage.Focus && !viewModel.IsMapImmersive && results
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        UpdateSidebarBackButton();
         AnimateTranslate(SidebarPagesTransform, results ? -288 : 0, 0);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
@@ -529,6 +638,10 @@ public partial class MainWindow : Window
             UpdateGlassIslands();
         }));
     }
+
+    private void UpdateSidebarBackButton()
+        => SidebarBackButton.Visibility = viewModel.SidebarExpanded && viewModel.SidebarView == SidebarPage.Results
+            ? Visibility.Visible : Visibility.Collapsed;
 
     private void AnimateSidebar()
     {
@@ -611,18 +724,6 @@ public partial class MainWindow : Window
     private void ApiKeyBox_PasswordChanged(object sender, RoutedEventArgs e)
         => viewModel.ApiKeyInput = ApiKeyBox.Password;
 
-    private void TimeBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
-    {
-        foreach (var character in e.Text)
-        {
-            if (!char.IsDigit(character) && character != ':')
-            {
-                e.Handled = true;
-                break;
-            }
-        }
-    }
-
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control &&
@@ -666,6 +767,9 @@ public static class IconGlyphs
     public const string Chevron = "\U0010018F";
     public const string Search = "\U001002AB";
     public const string Airplane = "\U00100453";
+    public const string StartFlight = "\U001002D4";
+    public const string FlightSettings = "\U001008CB";
+    public const string BackToSearch = "\U00100BF6";
     public const string Departure = "\U00100DF0";
     public const string Arrival = "\U00100DEF";
     public const string Swap = "\U0010012C";

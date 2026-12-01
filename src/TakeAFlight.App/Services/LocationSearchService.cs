@@ -4,16 +4,19 @@ namespace TakeAFlight.App.Services;
 
 public sealed class LocationSearchService(WorldAirportRepository repository)
 {
-    public IReadOnlyList<LocationSearchResult> Search(string query, LocationSelection? opposite, bool descending = false)
+    public IReadOnlyList<LocationSearchResult> BrowseCountries()
+        => GroupCountries(repository.SelectableAirports).ToArray();
+
+    public IReadOnlyList<LocationSearchResult> Search(string query, bool descending = false)
     {
-        var eligible = GetEligibleAirports(opposite).Select(repository.GetAirport).OfType<WorldAirport>().ToArray();
-        if (eligible.Length == 0)
+        var eligible = repository.SelectableAirports;
+        if (eligible.Count == 0)
             return Array.Empty<LocationSearchResult>();
         query = query.Trim();
         var results = new List<LocationSearchResult>();
         if (query.Length == 0)
         {
-            results.AddRange(GroupCountries(eligible, descending: descending).Take(12));
+            results.AddRange(GroupCountries(eligible, descending: descending));
         }
         else
         {
@@ -27,8 +30,6 @@ public sealed class LocationSearchService(WorldAirportRepository repository)
         }
 
         var ordered = results
-            .GroupBy(result => (result.Kind, result.Selection.CountryCode, result.Selection.Label))
-            .Select(group => group.First())
             .OrderBy(result => query.Length > 0 && result.Kind == LocationKind.Airport ? 0 : 1)
             .ThenBy(result => result.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(result => result.Code, StringComparer.OrdinalIgnoreCase)
@@ -64,23 +65,6 @@ public sealed class LocationSearchService(WorldAirportRepository repository)
             .OrderBy(choice => choice.DistanceKm)
             .ThenBy(choice => choice.Label);
         return (limit > 0 ? resolved.Take(limit) : resolved).ToArray();
-    }
-
-    private HashSet<int> GetEligibleAirports(LocationSelection? opposite)
-    {
-        if (opposite is null)
-            return repository.RouteAirportIds.ToHashSet();
-        var result = new HashSet<int>();
-        foreach (var airport in repository.RouteAirportsFor(opposite))
-        {
-            foreach (var route in repository.GetRoutes(airport.Id))
-            {
-                result.Add(route.OriginId);
-                result.Add(route.DestinationId);
-            }
-        }
-        result.RemoveWhere(id => id == opposite.AirportId);
-        return result;
     }
 
     private static IEnumerable<LocationSearchResult> GroupCountries(IReadOnlyCollection<WorldAirport> airports, string? query = null, bool descending = false)

@@ -265,6 +265,17 @@ public sealed class FlightCatalog
 
     public Airport? FindAirport(string iata) => airports.FirstOrDefault(a => a.Iata.Equals(iata, StringComparison.OrdinalIgnoreCase));
 
+    public IReadOnlyList<FlightOption> FindFlights(RouteChoice pair, TimeOnly requestedTime, DateTime date)
+    {
+        var demo = routesByPair.GetValueOrDefault((pair.Origin.IataCode, pair.Destination.IataCode));
+        var historical = HistoricalFlightCatalog.FindFlights(pair, demo ?? []);
+        return historical.Count > 0
+            ? historical.OrderBy(flight => CircularMinuteDistance(flight.Departure.TotalMinutes, requestedTime.ToTimeSpan().TotalMinutes))
+                .ThenBy(flight => flight.Departure)
+                .ToArray()
+            : FindFlights(pair.Origin.DisplayCode, pair.Destination.DisplayCode, requestedTime, date);
+    }
+
     public IReadOnlyList<FlightOption> FindFlights(string origin, string destination, TimeOnly requestedTime, DateTime date)
     {
         var key = (origin.ToUpperInvariant(), destination.ToUpperInvariant());

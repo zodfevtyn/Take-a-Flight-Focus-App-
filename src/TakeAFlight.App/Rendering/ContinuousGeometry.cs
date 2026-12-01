@@ -8,6 +8,15 @@ public static class ContinuousGeometry
     private static readonly object Sync = new();
     private static readonly Dictionary<(double Width, double Height, double Radius), Geometry> Cache = [];
 
+    public static void DrawInsideOutline(DrawingContext drawingContext, Geometry geometry, Brush brush, double thickness)
+    {
+        // WPF centers the pen on the contour. Clip the outer half to keep
+        // the full requested thickness inside the original shape.
+        drawingContext.PushClip(geometry);
+        drawingContext.DrawGeometry(null, new Pen(brush, thickness * 2), geometry);
+        drawingContext.Pop();
+    }
+
     public static Geometry Create(double width, double height, double radius)
     {
         if (width <= 0 || height <= 0)

@@ -25,8 +25,11 @@ Desktop.ini
 # Local raw data and downloaded dependencies
 /data/world/
 /data/vendor/
+/data/local/
 /maplibre-gl.mjs
 /maplibre-gl-worker.mjs
+__pycache__/
+*.py[cod]
 
 # Secrets and certificates
 .env

@@ -25,6 +25,8 @@ public sealed class RelayCommand(Action<object?> execute, Func<object?, bool>? c
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
+    private const int MaxLiveAirportPairs = 4;
+    private const int MaxBroadSearchResults = 100;
     private readonly FlightCatalog catalog = new();
     private readonly LocationSearchService locationSearch = new(WorldAirportRepository.Instance);
     private readonly IReadOnlyList<GlobeRoute> ambientFlights;
@@ -41,10 +43,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         airLabs = new AirLabsClient(new HttpClient { Timeout = TimeSpan.FromSeconds(12) });
         airports = catalog.Airports;
         ambientFlights = catalog.AmbientRoutes();
-        originAirport = catalog.FindAirport("PVG")!;
-        destinationAirport = catalog.FindAirport("HND")!;
-        originSelection = LocationSelection.Airport(WorldAirports.FindAirport("PVG")!);
-        destinationSelection = LocationSelection.Airport(WorldAirports.FindAirport("HND")!);
         requestedDeparture = RoundToHalfHour(DateTime.Now.TimeOfDay);
         var settings = store.LoadSettings();
         liveDataEnabled = settings.LiveDataEnabled;
@@ -67,13 +65,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
             SeedRecentRoutes();
         RefreshPassportStats();
         UpdateTheme();
+        FlightOptions.CollectionChanged += (_, _) =>
+        {
+            if (FlightOptions.Count <= 1)
+            {
+                OnPropertyChanged(nameof(HasSearchFlights));
+                RefreshSearchSummary();
+            }
+        };
         timer.Tick += (_, _) => Tick();
         timer.Start();
         SearchCommand = new RelayCommand(async _ => await SearchAsync(), _ => !IsBusy && OriginSelection is not null && DestinationSelection is not null);
-        ConfirmRouteCommand = new RelayCommand(async _ => await ConfirmRouteAsync(), _ => !IsBusy && SelectedRouteChoice is not null);
-        SelectFlightCommand = new RelayCommand(flight => SelectedFlight = flight as FlightOption, _ => FlightOptions.Count > 0);
+        SelectFlightCommand = new RelayCommand(flight => SelectedFlight = (FlightOption)flight!, CanChooseFlight);
+        StartFlightCommand = new RelayCommand(flight =>
+        {
+            SelectedFlight = (FlightOption)flight!;
+            StartFocus();
+        }, CanChooseFlight);
         CloseSidebarResultsCommand = new RelayCommand(_ => SidebarView = SidebarPage.Home);
-        StartCommand = new RelayCommand(_ => StartFocus());
+        StartCommand = new RelayCommand(_ => StartFocus(), _ => Page == AppPage.Home && !IsBusy && SelectedFlight is not null);
         UseFlightDurationCommand = new RelayCommand(_ =>
         {
             if (SelectedFlight is not null)
@@ -125,6 +135,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public WorldAirportRepository WorldAirports => WorldAirportRepository.Instance;
     private readonly IReadOnlyList<Airport> airports;
     public ObservableCollection<FlightOption> FlightOptions { get; } = [];
+    public bool HasSearchFlights => FlightOptions.Count > 0;
     public ObservableCollection<FocusSession> PassportRecords => passportRecords;
     private readonly ObservableCollection<FocusSession> passportRecords = [];
     public ObservableCollection<RecentRoute> RecentRoutes => recentRoutes;
@@ -192,11 +203,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         get => originSelection;
         set
         {
-            if (!Set(ref originSelection, value))
+            if (Equals(originSelection, value))
                 return;
-            ApplySelection(value, true);
+            RoutePreviewActive = false;
             ClearRouteResults();
-            RoutePreviewActive = true;
+            Set(ref originSelection, value);
+            ApplySelection(value, true);
         }
     }
 
@@ -206,11 +218,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         get => destinationSelection;
         set
         {
-            if (!Set(ref destinationSelection, value))
+            if (Equals(destinationSelection, value))
                 return;
-            ApplySelection(value, false);
+            RoutePreviewActive = false;
             ClearRouteResults();
-            RoutePreviewActive = true;
+            Set(ref destinationSelection, value);
+            ApplySelection(value, false);
         }
     }
 
@@ -224,10 +237,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var world = selection is null ? null : WorldAirports.GetAirport(selection.AirportId);
         if (selection is not null && selection.Kind != LocationKind.Airport)
         {
-            var first = WorldAirports.RouteAirportsFor(selection).FirstOrDefault();
-            world ??= first;
+            world ??= WorldAirports.RouteAirportsFor(selection).FirstOrDefault()
+                ?? WorldAirports.SelectableAirportsFor(selection).FirstOrDefault();
         }
-        var airport = world is null ? null : catalog.FindAirport(world.DisplayCode) ?? new Airport
+        var airport = world is null ? null : ToAirport(world);
+        if (origin)
+            originAirport = airport;
+        else
+            destinationAirport = airport;
+        OnPropertyChanged(nameof(OriginAirport));
+        OnPropertyChanged(nameof(DestinationAirport));
+        OnPropertyChanged(nameof(OriginCode));
+        OnPropertyChanged(nameof(DestinationCode));
+        OnPropertyChanged(nameof(OriginCity));
+        OnPropertyChanged(nameof(DestinationCity));
+        RefreshSearchSummary();
+    }
+
+    private Airport ToAirport(WorldAirport world) => catalog.FindAirport(world.DisplayCode) ?? new Airport
         {
             Iata = world.DisplayCode,
             Icao = world.IcaoCode,
@@ -239,32 +266,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Longitude = world.Longitude,
             UtcOffset = catalog.FindAirport(world.DisplayCode)?.UtcOffset ?? 0
         };
-        if (origin)
-            originAirport = airport;
-        else
-            destinationAirport = airport;
-        OnPropertyChanged(nameof(OriginAirport));
-        OnPropertyChanged(nameof(DestinationAirport));
-        OnPropertyChanged(nameof(OriginCode));
-        OnPropertyChanged(nameof(DestinationCode));
-        OnPropertyChanged(nameof(OriginCity));
-        OnPropertyChanged(nameof(DestinationCity));
-    }
 
-    public string OriginCode => OriginSelection is null ? "—" : OriginSelection.Kind == LocationKind.Airport ? OriginAirport?.Iata ?? OriginSelection.CountryCode : OriginSelection.CountryCode;
-    public string DestinationCode => DestinationSelection is null ? "—" : DestinationSelection.Kind == LocationKind.Airport ? DestinationAirport?.Iata ?? DestinationSelection.CountryCode : DestinationSelection.CountryCode;
-    public string OriginCity => OriginSelection?.Label ?? "Choose origin";
-    public string DestinationCity => DestinationSelection?.Label ?? "Choose destination";
-    public ObservableCollection<RouteChoice> RouteChoices { get; } = [];
-    private RouteChoice? selectedRouteChoice;
-    public RouteChoice? SelectedRouteChoice
+    public string OriginCode => SelectedFlight?.Route.Origin ?? (OriginSelection is null ? "—" : OriginSelection.Kind == LocationKind.Airport ? OriginAirport?.Iata ?? OriginSelection.CountryCode : OriginSelection.CountryCode);
+    public string DestinationCode => SelectedFlight?.Route.Destination ?? (DestinationSelection is null ? "—" : DestinationSelection.Kind == LocationKind.Airport ? DestinationAirport?.Iata ?? DestinationSelection.CountryCode : DestinationSelection.CountryCode);
+    public string OriginCity => SelectedFlight?.OriginCity is { Length: > 0 } city ? city : OriginSelection?.Label ?? "Choose origin";
+    public string DestinationCity => SelectedFlight?.DestinationCity is { Length: > 0 } city ? city : DestinationSelection?.Label ?? "Choose destination";
+    private FlightOption? SearchSummaryFlight => SelectedFlight ?? FlightOptions.FirstOrDefault();
+    public string SearchOriginCode => SearchSummaryFlight?.Route.Origin ?? (OriginSelection?.IsBroad == true ? "—" : OriginCode);
+    public string SearchDestinationCode => SearchSummaryFlight?.Route.Destination ?? (DestinationSelection?.IsBroad == true ? "—" : DestinationCode);
+    public string SearchOriginName => SearchSummaryFlight?.OriginCity is { Length: > 0 } city
+        ? city : OriginSelection?.Kind == LocationKind.Airport ? OriginAirport?.CityEnglish ?? OriginCity : OriginCity;
+    public string SearchDestinationName => SearchSummaryFlight?.DestinationCity is { Length: > 0 } city
+        ? city : DestinationSelection?.Kind == LocationKind.Airport ? DestinationAirport?.CityEnglish ?? DestinationCity : DestinationCity;
+    public string SearchDistanceLabel => SearchSummaryFlight is { } flight ? RouteDistance.Format(flight.DistanceKm)
+        : OriginSelection?.Kind == LocationKind.Airport && DestinationSelection?.Kind == LocationKind.Airport &&
+          OriginAirport is { } origin && DestinationAirport is { } destination ? RouteDistance.Format(RouteDistance.Between(origin, destination)) : "—";
+
+    private void RefreshSearchSummary()
     {
-        get => selectedRouteChoice;
-        set
-        {
-            if (Set(ref selectedRouteChoice, value))
-                CommandManager.InvalidateRequerySuggested();
-        }
+        OnPropertyChanged(nameof(SearchOriginCode));
+        OnPropertyChanged(nameof(SearchDestinationCode));
+        OnPropertyChanged(nameof(SearchOriginName));
+        OnPropertyChanged(nameof(SearchDestinationName));
+        OnPropertyChanged(nameof(SearchDistanceLabel));
     }
 
     private TimeSpan DepartureTime
@@ -355,6 +379,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     private FlightOption? selectedFlight;
+    private Airport? selectedOriginAirport;
+    private Airport? selectedDestinationAirport;
     public FlightOption? SelectedFlight
     {
         get => selectedFlight;
@@ -362,6 +388,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             if (!Set(ref selectedFlight, value))
                 return;
+            selectedOriginAirport = value is null ? null : FindFlightAirport(value.Route.Origin);
+            selectedDestinationAirport = value is null ? null : FindFlightAirport(value.Route.Destination);
+            OnPropertyChanged(nameof(OriginCode));
+            OnPropertyChanged(nameof(DestinationCode));
+            OnPropertyChanged(nameof(OriginCity));
+            OnPropertyChanged(nameof(DestinationCity));
+            RefreshSearchSummary();
             OnPropertyChanged(nameof(FlightRouteLabel));
             OnPropertyChanged(nameof(FlightNumberLabel));
             OnPropertyChanged(nameof(AirlineLabel));
@@ -375,6 +408,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             VisualChanged?.Invoke();
         }
     }
+
+    private Airport? FindFlightAirport(string code)
+        => WorldAirports.FindAirport(code) is { } world ? ToAirport(world) : catalog.FindAirport(code);
 
     private bool isPaused;
     public bool IsPaused
@@ -595,14 +631,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string FlightRouteLabel => SelectedFlight is null ? $"{OriginCode} → {DestinationCode}" : $"{SelectedFlight.Route.Origin} → {SelectedFlight.Route.Destination}";
     public string FlightNumberLabel => SelectedFlight?.FlightNumber ?? "—";
     public string AirlineLabel => SelectedFlight?.AirlineName ?? "—";
-    public string AircraftLabel => SelectedFlight?.Aircraft ?? "—";
+    public string AircraftLabel => SelectedFlight?.AircraftDisplayName is { Length: > 0 } name ? name : "—";
     public string FlightDurationLabel => SelectedFlight?.DurationLabel ?? "—";
     public string FlightDepartureLabel => SelectedFlight?.DepartureLabel ?? "--:--";
     public string FlightArrivalLabel => SelectedFlight?.ArrivalLabel ?? "--:--";
 
     public ICommand SearchCommand { get; }
-    public ICommand ConfirmRouteCommand { get; }
     public ICommand SelectFlightCommand { get; }
+    public ICommand StartFlightCommand { get; }
     public ICommand CloseSidebarResultsCommand { get; }
     public ICommand StartCommand { get; }
     public ICommand UseFlightDurationCommand { get; }
@@ -626,122 +662,110 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private async Task SearchAsync()
     {
-        if (OriginSelection is null || DestinationSelection is null || OriginAirport is null || DestinationAirport is null)
+        if (IsBusy || OriginSelection is not { } origin || DestinationSelection is not { } destination)
             return;
-        RoutePreviewActive = true;
+
+        ClearRouteResults();
+        RoutePreviewActive = false;
         SidebarView = SidebarPage.Results;
-        if (OriginSelection.Kind == LocationKind.Airport && DestinationSelection.Kind == LocationKind.Airport &&
-            OriginSelection.AirportId == DestinationSelection.AirportId)
+        if (origin.Kind == LocationKind.Airport && destination.Kind == LocationKind.Airport && origin.AirportId == destination.AirportId)
         {
             HasSearchError = true;
-            SearchMessage = "Origin and destination must be different. Try another city.";
+            SearchMessage = "Origin and destination must be different. Try another airport.";
+            DataSourceLabel = "No flights available";
             return;
         }
-        if (OriginSelection.IsBroad || DestinationSelection.IsBroad)
-        {
-            IsBusy = true;
-            ClearRouteResults();
-            try
-            {
-                var choices = locationSearch.ResolveRoutes(OriginSelection, DestinationSelection);
-                foreach (var choice in choices)
-                    RouteChoices.Add(choice);
-                SelectedRouteChoice = choices.FirstOrDefault();
-                SearchMessage = choices.Count == 0
-                    ? "No direct route connects these locations in the bundled route database."
-                    : $"Found {choices.Count} direct airport pairs. Choose a route before looking up flight times.";
-                HasSearchError = choices.Count == 0;
-            }
-            finally
-            {
-                IsBusy = false;
-            }
-            return;
-        }
-        await SearchFlightTimesAsync(OriginAirport, DestinationAirport);
-    }
 
-    private async Task ConfirmRouteAsync()
-    {
-        var choice = SelectedRouteChoice;
-        if (choice is null)
-            return;
-        OriginSelection = LocationSelection.Airport(choice.Origin);
-        DestinationSelection = LocationSelection.Airport(choice.Destination);
-        await SearchFlightTimesAsync(OriginAirport!, DestinationAirport!);
-    }
-
-    private async Task SearchFlightTimesAsync(Airport origin, Airport destination)
-    {
-        SidebarView = SidebarPage.Results;
         IsBusy = true;
-        HasSearchError = false;
-        SearchMessage = "";
-        FlightOptions.Clear();
-        SelectedFlight = null;
         try
         {
-            IReadOnlyList<FlightOption>? liveFlights = null;
-            if (LiveDataEnabled)
-            {
-                var key = LocalStore.Unprotect(ProtectedApiKey);
-                if (string.IsNullOrWhiteSpace(key))
-                {
-                    HasSearchError = true;
-                    SearchMessage = "Live flight data is enabled, but no AirLabs key is configured. Showing offline demo flights.";
-                }
-                else
-                {
-                    try
-                    {
-                        liveFlights = await airLabs.SearchSchedulesAsync(origin, destination, key,
-                            TimeOnly.FromTimeSpan(DepartureTime));
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
-                    {
-                        HasSearchError = true;
-                        SearchMessage = "Live flight times are unavailable right now. Switched to offline demo flights.";
-                    }
-                }
-            }
+            var pairs = GetSearchPairs(origin, destination);
+            RoutePreviewActive = true;
+            var requestedTime = TimeOnly.FromTimeSpan(DepartureTime);
+            var date = DateTime.Today;
+            var liveKey = LiveDataEnabled ? LocalStore.Unprotect(ProtectedApiKey) : null;
+            var results = await Task.WhenAll(pairs.Select((pair, index) => FindFlightsForPairAsync(
+                pair, requestedTime, date, index < MaxLiveAirportPairs ? liveKey : null)));
+            if (!Equals(OriginSelection, origin) || !Equals(DestinationSelection, destination))
+                return;
 
-            var flights = liveFlights is { Count: > 0 }
-                ? liveFlights
-                : catalog.FindFlights(origin.Iata, destination.Iata, TimeOnly.FromTimeSpan(DepartureTime), DateTime.Today);
-            if (flights.Count == 0)
-                flights = catalog.FindWorldFlights(WorldAirports.FindAirport(origin.Iata) ?? WorldAirports.GetAirport(OriginSelection!.AirportId)!,
-                    WorldAirports.FindAirport(destination.Iata) ?? WorldAirports.GetAirport(DestinationSelection!.AirportId)!, TimeOnly.FromTimeSpan(DepartureTime), DateTime.Today);
-
-            if (flights.Count == 0)
+            var rankedFlights = results.SelectMany(result => result.Flights.Select(flight => (Flight: flight, result.IsEstimate)))
+                .OrderBy(result => result.IsEstimate)
+                .ThenBy(result => FlightCatalog.CircularMinuteDistance(result.Flight.Departure.TotalMinutes, requestedTime.ToTimeSpan().TotalMinutes))
+                .ThenBy(result => result.Flight.Departure)
+                .Select(result => result.Flight);
+            var flights = (origin.IsBroad || destination.IsBroad ? rankedFlights.Take(MaxBroadSearchResults) : rankedFlights).ToArray();
+            if (flights.Length == 0)
             {
                 HasSearchError = true;
-                SearchMessage = "No direct flight was found. Try a nearby airport or connect live flight data in Settings.";
+                SearchMessage = origin.IsBroad || destination.IsBroad
+                    ? "The bundled route database has no direct route for these locations. Try selecting individual airports to look up live flights."
+                    : "No direct flight was found in the available sources for these airports.";
                 DataSourceLabel = "No flights available";
                 return;
             }
 
             foreach (var flight in flights)
                 FlightOptions.Add(flight);
-            SelectedFlight = flights[0];
             RememberRoute(flights[0]);
-            DataSourceLabel = flights[0].Source;
-            if (HasSearchError)
-                SearchMessage += " Offline results are shown.";
-            else
-                SearchMessage = $"Found {flights.Count} flights near your departure time";
+            DataSourceLabel = flights.All(flight => flight.Source == flights[0].Source)
+                ? flights[0].Source
+                : "Mixed sources · see individual flight for source";
+            if (LiveDataEnabled && string.IsNullOrWhiteSpace(liveKey))
+            {
+                HasSearchError = true;
+                SearchMessage = "No AirLabs key is configured. Showing offline results.";
+            }
+            else if (results.Any(result => result.LiveFailed))
+            {
+                HasSearchError = true;
+                SearchMessage = "Some live flight times are unavailable. Offline results are shown where available.";
+            }
         }
         finally
         {
             IsBusy = false;
-            OnPropertyChanged(nameof(FlightRouteLabel));
-            OnPropertyChanged(nameof(FlightNumberLabel));
-            OnPropertyChanged(nameof(AirlineLabel));
-            OnPropertyChanged(nameof(AircraftLabel));
-            OnPropertyChanged(nameof(FlightDurationLabel));
-            OnPropertyChanged(nameof(FlightDepartureLabel));
-            OnPropertyChanged(nameof(FlightArrivalLabel));
-            OnPropertyChanged(nameof(SelectedDistanceLabel));
         }
+    }
+
+    private IReadOnlyList<RouteChoice> GetSearchPairs(LocationSelection origin, LocationSelection destination)
+    {
+        if (origin.IsBroad || destination.IsBroad)
+            return HistoricalFlightCatalog.ResolveRoutes(WorldAirports, origin, destination)
+                .OrderBy(pair => pair.DistanceKm)
+                .ThenBy(pair => pair.Label)
+                .Concat(locationSearch.ResolveRoutes(origin, destination))
+                .DistinctBy(pair => (pair.Origin.Id, pair.Destination.Id))
+                .Take(100)
+                .ToArray();
+        return WorldAirports.GetAirport(origin.AirportId) is { } originAirport &&
+               WorldAirports.GetAirport(destination.AirportId) is { } destinationAirport
+            ? [new RouteChoice(originAirport, destinationAirport)]
+            : [];
+    }
+
+    private async Task<(IReadOnlyList<FlightOption> Flights, bool LiveFailed, bool IsEstimate)> FindFlightsForPairAsync(
+        RouteChoice pair, TimeOnly requestedTime, DateTime date, string? liveKey)
+    {
+        var liveFailed = false;
+        if (!string.IsNullOrWhiteSpace(liveKey) && pair.Origin.IataCode.Length == 3 && pair.Destination.IataCode.Length == 3)
+        {
+            try
+            {
+                var live = await airLabs.SearchSchedulesAsync(ToAirport(pair.Origin), ToAirport(pair.Destination), liveKey, requestedTime);
+                if (live.Count > 0)
+                    return (live, false, false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or JsonException)
+            {
+                liveFailed = true;
+            }
+        }
+
+        var flights = catalog.FindFlights(pair, requestedTime, date);
+        if (flights.Count > 0 || !WorldAirports.HasRoute(pair.Origin.Id, pair.Destination.Id))
+            return (flights, liveFailed, false);
+        return (catalog.FindWorldFlights(pair.Origin, pair.Destination, requestedTime, date), liveFailed, true);
     }
 
     private void StartFocus()
@@ -761,6 +785,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         stopwatch.Start();
         SearchMessage = "";
     }
+
+    private bool CanChooseFlight(object? candidate)
+        => Page == AppPage.Home && !IsBusy && candidate is FlightOption flight && FlightOptions.Contains(flight);
 
     private FocusSession CreateSession()
     {
@@ -926,8 +953,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void ClearRouteResults()
     {
-        RouteChoices.Clear();
-        SelectedRouteChoice = null;
         FlightOptions.Clear();
         SelectedFlight = null;
         SearchMessage = "";
@@ -1006,14 +1031,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void UpdateTheme()
     {
-        var latitude = DestinationAirport?.Latitude ?? OriginAirport?.Latitude ?? 31.1443;
-        var longitude = DestinationAirport?.Longitude ?? OriginAirport?.Longitude ?? 121.808;
-        var utcOffset = DestinationAirport?.UtcOffset ?? OriginAirport?.UtcOffset ?? 8;
-        if (Page == AppPage.Focus && OriginAirport is not null && DestinationAirport is not null)
+        var origin = selectedOriginAirport ?? OriginAirport;
+        var destination = selectedDestinationAirport ?? DestinationAirport;
+        var latitude = destination?.Latitude ?? origin?.Latitude ?? 31.1443;
+        var longitude = destination?.Longitude ?? origin?.Longitude ?? 121.808;
+        var utcOffset = destination?.UtcOffset ?? origin?.UtcOffset ?? 8;
+        if (Page == AppPage.Focus && origin is not null && destination is not null)
         {
-            latitude = OriginAirport.Latitude + (DestinationAirport.Latitude - OriginAirport.Latitude) * Progress;
-            longitude = OriginAirport.Longitude + GlobeGeometry.DeltaLongitude(DestinationAirport.Longitude, OriginAirport.Longitude) * Progress;
-            utcOffset = OriginAirport.UtcOffset + (DestinationAirport.UtcOffset - OriginAirport.UtcOffset) * Progress;
+            latitude = origin.Latitude + (destination.Latitude - origin.Latitude) * Progress;
+            longitude = origin.Longitude + GlobeGeometry.DeltaLongitude(destination.Longitude, origin.Longitude) * Progress;
+            utcOffset = origin.UtcOffset + (destination.UtcOffset - origin.UtcOffset) * Progress;
         }
         var systemOffset = TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalHours;
         var localTime = DateTime.Now.AddHours(utcOffset - systemOffset);

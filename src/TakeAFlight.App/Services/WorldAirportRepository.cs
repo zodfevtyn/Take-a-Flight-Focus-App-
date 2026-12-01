@@ -18,6 +18,7 @@ public sealed class WorldAirportRepository
     private WorldAirportRepository(List<WorldAirport> airports, List<WorldRoute> routes)
     {
         Airports = airports;
+        SelectableAirports = airports.Where(IsSelectableAirport).ToArray();
         Routes = routes;
         RouteAirportIds = routes.SelectMany(route => new[] { route.OriginId, route.DestinationId }).ToHashSet();
         routePairs = routes.Select(route => (route.OriginId, route.DestinationId)).ToHashSet();
@@ -55,6 +56,7 @@ public sealed class WorldAirportRepository
 
     public static WorldAirportRepository Instance => InstanceFactory.Value;
     public IReadOnlyList<WorldAirport> Airports { get; }
+    public IReadOnlyList<WorldAirport> SelectableAirports { get; }
     public IReadOnlyList<WorldRoute> Routes { get; }
     public int AirportCount => Airports.Count;
     public int RouteCount => Routes.Count;
@@ -64,9 +66,13 @@ public sealed class WorldAirportRepository
     public bool HasRoute(int originId, int destinationId)
         => routePairs.Contains((Math.Min(originId, destinationId), Math.Max(originId, destinationId)));
 
-    public IReadOnlyList<WorldAirport> RouteAirportsFor(LocationSelection selection)
+    private static bool IsSelectableAirport(WorldAirport airport)
+        => airport.Type is "large_airport" or "medium_airport" or "small_airport" or "airport"
+            || (airport.Type == "seaplane_base" && airport.ScheduledService);
+
+    public IEnumerable<WorldAirport> SelectableAirportsFor(LocationSelection selection)
     {
-        var matches = Airports.Where(airport => selection.Kind switch
+        return SelectableAirports.Where(airport => selection.Kind switch
         {
             LocationKind.Airport => airport.Id == selection.AirportId,
             LocationKind.City => string.Equals(airport.Municipality, selection.Label, StringComparison.OrdinalIgnoreCase) &&
@@ -74,8 +80,10 @@ public sealed class WorldAirportRepository
             LocationKind.Country => string.Equals(airport.CountryCode, selection.CountryCode, StringComparison.OrdinalIgnoreCase),
             _ => false
         });
-        return matches.Where(airport => RouteAirportIds.Contains(airport.Id)).ToArray();
     }
+
+    public IReadOnlyList<WorldAirport> RouteAirportsFor(LocationSelection selection)
+        => SelectableAirportsFor(selection).Where(airport => RouteAirportIds.Contains(airport.Id)).ToArray();
 
     public WorldAirport? FindAirport(string code)
     {

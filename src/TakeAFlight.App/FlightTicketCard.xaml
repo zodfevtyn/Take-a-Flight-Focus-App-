@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:TakeAFlight.App">
     <Button Width="256" Height="112" Cursor="Hand" Focusable="False"
+            MouseDoubleClick="Card_MouseDoubleClick"
             DataContext="{Binding Flight, RelativeSource={RelativeSource AncestorType=UserControl}}"
             Command="{Binding Command, RelativeSource={RelativeSource AncestorType=UserControl}}"
             CommandParameter="{Binding CommandParameter, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -12,7 +13,7 @@
             <local:ContinuousBorder Surface="White" Radius="20">
                 <local:ContinuousBorder.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.18" /></local:ContinuousBorder.Effect>
             </local:ContinuousBorder>
-            <local:ContinuousBorder Surface="Transparent" Outline="#33000000" Radius="20">
+            <local:ContinuousBorder x:Name="CardOutline" Surface="Transparent" Outline="#33000000" Radius="20">
                 <Canvas Width="256" Height="112">
                     <Grid Canvas.Left="8" Canvas.Top="8" Width="24" Height="24">
                         <Image Source="{Binding AirlineLogoLight}" Stretch="Uniform" />

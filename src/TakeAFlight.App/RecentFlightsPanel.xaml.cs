@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,16 +15,26 @@ public partial class RecentFlightsPanel : UserControl
     private const double PrevStep = 34;
     private const double NextStep = 8;
     private const int MaxStackPeek = 2;
+    private const double StackShadowFadeDistance = 12;
     private const double ViewportHeightFallback = 300;
 
-    public const double MinimumHeight = CardHeight * 2 + CardGap + (PrevStep + NextStep) * MaxStackPeek;
+    public bool StartWithTopStack { get; set; }
+    public bool CenterCardStack { get; set; }
 
-    public static double FittedHeight(double available, int count)
+    public double FittedHeight(double available, int count)
     {
-        var zones = (PrevStep + NextStep) * MaxStackPeek;
-        var fit = (int)Math.Floor((available + CardGap - zones) / (CardHeight + CardGap));
-        fit = Math.Clamp(fit, 1, Math.Max(1, count));
-        return fit * CardHeight + (fit - 1) * CardGap + zones;
+        var visible = VisibleCount(available, count);
+        return visible == 0 ? 0 : ContentHeight(visible, count);
+    }
+
+    private static double ContentHeight(int visible, int count)
+    {
+        // Budget for the tallest stack arrangement so the number of full
+        // cards stays fixed while scrolling.
+        var hidden = count - visible;
+        var upper = Math.Min(MaxStackPeek, hidden);
+        var lower = Math.Min(MaxStackPeek, hidden - upper);
+        return visible * (CardHeight + CardGap) - CardGap + upper * PrevStep + lower * NextStep;
     }
 
     public static readonly DependencyProperty ItemsSourceProperty = DependencyProperty.Register(
@@ -35,6 +44,7 @@ public partial class RecentFlightsPanel : UserControl
 
     private double position;
     private double targetPosition;
+    private bool initialPositionSet;
     private double velocity;
     private bool dragging;
     private bool dragMoved;
@@ -62,6 +72,17 @@ public partial class RecentFlightsPanel : UserControl
     public System.Collections.IEnumerable? ItemsSource { get => (System.Collections.IEnumerable?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
     public DataTemplate? CardTemplate { get => (DataTemplate?)GetValue(CardTemplateProperty); set => SetValue(CardTemplateProperty, value); }
 
+    public void ResetPosition()
+    {
+        StopAnimation();
+        dragging = dragMoved = false;
+        if (IsMouseCaptured)
+            ReleaseMouseCapture();
+        position = targetPosition = velocity = 0;
+        wheelAccumulator = 0;
+        UpdateCardPositions();
+    }
+
     private void RefreshCards()
     {
         if (refreshing || Cards is null)
@@ -71,6 +92,11 @@ public partial class RecentFlightsPanel : UserControl
         {
             Cards.UpdateLayout();
             var maximum = GetMaximum();
+            if (!initialPositionSet && Cards.Items.Count > 0)
+            {
+                position = targetPosition = StartWithTopStack ? Math.Min(MaxStackPeek, maximum) : 0;
+                initialPositionSet = true;
+            }
             position = Math.Clamp(position, 0, maximum);
             targetPosition = Math.Clamp(targetPosition, 0, maximum);
             UpdateCardPositions();
@@ -83,20 +109,29 @@ public partial class RecentFlightsPanel : UserControl
 
     private double EffectiveHeight => ActualHeight > 0 ? ActualHeight : ViewportHeightFallback;
 
-    private int VisibleCount()
+    private int VisibleCount(double height, int count)
     {
-        var count = Cards.ItemContainerGenerator.Items.Count;
         if (count == 0)
             return 0;
-        var stackZones = (PrevStep + NextStep) * MaxStackPeek - CardGap;
-        var fit = (int)Math.Floor((EffectiveHeight - stackZones) / (CardHeight + CardGap));
-        return Math.Clamp(fit, 1, count);
+        if (CenterCardStack)
+        {
+            var fit = Math.Clamp((int)Math.Floor((height + CardGap) / (CardHeight + CardGap)), 1, count);
+            while (fit < count && fit > 1 &&
+                fit * (CardHeight + CardGap) - CardGap + NextStep * Math.Min(MaxStackPeek, count - fit) > height)
+                fit--;
+            return fit;
+        }
+        var limit = StartWithTopStack ? Math.Max(1, count - MaxStackPeek) : count;
+        var visible = 1;
+        while (visible < limit && ContentHeight(visible + 1, count) <= height)
+            visible++;
+        return visible;
     }
 
     private int GetMaximum()
     {
         var count = Cards.ItemContainerGenerator.Items.Count;
-        var visible = VisibleCount();
+        var visible = VisibleCount(EffectiveHeight, count);
         return Math.Max(0, count - visible);
     }
 
@@ -105,24 +140,37 @@ public partial class RecentFlightsPanel : UserControl
         var count = Cards.ItemContainerGenerator.Items.Count;
         if (count == 0)
             return;
-        var height = Math.Max(0, EffectiveHeight);
-        var visible = VisibleCount();
-        var contentHeight = visible * (CardHeight + CardGap) - CardGap + (PrevStep + NextStep) * MaxStackPeek;
-        var blockTop = Math.Max(0, height - contentHeight);
-        var anchorTop = blockTop + PrevStep * MaxStackPeek;
-        var bottomAnchorTop = anchorTop + (visible - 1) * (CardHeight + CardGap);
+        var visible = VisibleCount(EffectiveHeight, count);
+        var placementPosition = CenterCardStack ? Math.Clamp(position, 0, count - visible) : position;
+        var bottomStackDepth = Math.Clamp(count - visible - placementPosition, 0, MaxStackPeek);
+        var bottomAnchorTop = EffectiveHeight - CardHeight - NextStep * bottomStackDepth;
+        var anchorTop = bottomAnchorTop - (visible - 1) * (CardHeight + CardGap);
+        var prevStep = PrevStep;
+        if (CenterCardStack)
+        {
+            var plainHeight = visible * (CardHeight + CardGap) - CardGap;
+            var upperDepth = Math.Min(MaxStackPeek, placementPosition);
+            var lowerHeight = NextStep * bottomStackDepth;
+            var remaining = Math.Max(0, EffectiveHeight - plainHeight - lowerHeight);
+            if (upperDepth > 0)
+                prevStep = Math.Min(PrevStep, remaining / upperDepth);
+            var upperHeight = prevStep * upperDepth;
+            var blockHeight = plainHeight + upperHeight + lowerHeight;
+            var bounce = Math.Clamp((placementPosition - position) * (CardHeight + CardGap), -24, 24);
+            anchorTop = (EffectiveHeight - blockHeight) / 2 + upperHeight + bounce;
+            bottomAnchorTop = anchorTop + (visible - 1) * (CardHeight + CardGap);
+        }
         var left = Math.Max(0, (ActualWidth - CardWidth) / 2);
-        var centerIndex = position + Math.Max(0, visible - 1) / 2.0;
+        var centerIndex = placementPosition + Math.Max(0, visible - 1) / 2.0;
 
-        var placements = new System.Collections.Generic.List<(int Index, double Top, int Z, FrameworkElement Container)>(count);
         for (var index = 0; index < count; index++)
         {
             if (Cards.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container)
                 continue;
-            var relative = index - position;
+            var relative = index - placementPosition;
             double top;
             if (relative <= 0)
-                top = anchorTop - PrevStep * Math.Min(MaxStackPeek, -relative);
+                top = anchorTop - prevStep * Math.Min(MaxStackPeek, -relative);
             else if (relative < visible - 1)
                 top = anchorTop + relative * (CardHeight + CardGap);
             else
@@ -140,33 +188,26 @@ public partial class RecentFlightsPanel : UserControl
             var z = 1000 - (int)Math.Round(Math.Abs(index - centerIndex) * 100);
             if (Panel.GetZIndex(container) != z)
                 Panel.SetZIndex(container, z);
-            placements.Add((index, top, z, container));
+            var opacity = relative < 0
+                ? StackOpacity(-relative, PrevStep) * (CenterCardStack ? Math.Clamp(prevStep / NextStep, 0, 1) : 1)
+                : StackOpacity(relative - (visible - 1), NextStep);
+            container.Opacity = opacity;
+            container.IsHitTestVisible = opacity > 0;
         }
+    }
 
-        // Cards clamped to the same stack slot are fully covered; hiding them
-        // stops their drop shadows from accumulating on the exposed strips.
-        foreach (var placement in placements)
-        {
-            var covered = false;
-            foreach (var other in placements)
-            {
-                if (other.Index == placement.Index || Math.Abs(other.Top - placement.Top) > 0.5)
-                    continue;
-                if (other.Z > placement.Z || (other.Z == placement.Z && other.Index > placement.Index))
-                {
-                    covered = true;
-                    break;
-                }
-            }
-            var opacity = covered ? 0 : 1;
-            if (Math.Abs(placement.Container.Opacity - opacity) > 0.001)
-                placement.Container.Opacity = opacity;
-        }
+    private static double StackOpacity(double depth, double step)
+    {
+        if (depth <= MaxStackPeek)
+            return 1;
+        // Fade the outgoing shadow as its card closes the gap to the one in front.
+        var gap = Math.Max(0, MaxStackPeek + 1 - depth) * step;
+        return Math.Min(1, gap / Math.Min(step, StackShadowFadeDistance));
     }
 
     private void Panel_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || GetMaximum() <= 0)
+        if (e.LeftButton != MouseButtonState.Pressed || Cards.Items.Count == 0 || (!CenterCardStack && GetMaximum() <= 0))
             return;
         dragging = true;
         dragMoved = false;
@@ -222,7 +263,7 @@ public partial class RecentFlightsPanel : UserControl
         if (count == 0)
             return;
         var maximum = GetMaximum();
-        if (maximum > 0)
+        if (maximum > 0 || CenterCardStack)
         {
             var now = Environment.TickCount64;
             if (now - lastWheelTicks > 350)
@@ -235,8 +276,12 @@ public partial class RecentFlightsPanel : UserControl
                 steps = Math.Clamp(steps, -1, 1);
                 wheelAccumulator -= steps * 120;
                 lastWheelStepTicks = now;
-                targetPosition = Math.Clamp(Math.Round(targetPosition) - steps, 0, maximum);
-                velocity = 0;
+                var nextPosition = Math.Clamp(Math.Round(targetPosition) - steps, 0, maximum);
+                if (CenterCardStack && targetPosition == nextPosition)
+                    velocity = -steps * 4;
+                else
+                    velocity = 0;
+                targetPosition = nextPosition;
                 StartAnimation();
             }
         }

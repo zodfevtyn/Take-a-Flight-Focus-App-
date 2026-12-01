@@ -3,6 +3,7 @@ using TakeAFlight.App.Models;
 using TakeAFlight.App.Rendering;
 using TakeAFlight.App.Services;
 
+var includesLocalAssets = args.Contains("--local-assets", StringComparer.Ordinal);
 var passed = 0;
 void Check(string name, Action test)
 {
@@ -46,12 +47,12 @@ Check("world routes are direct, undirected, deduplicated, and queryable", () =>
 Check("country and city search are classified and alphabetically sorted", () =>
 {
     var search = new LocationSearchService(WorldAirportRepository.Instance);
-    var countries = search.Search("United", null);
+    var countries = search.Search("United");
     var country = countries.Single(result => result.Kind == LocationKind.Country && result.Selection.CountryCode == "US");
     Assert(country.Title == "United States", "Country should display its name");
     Assert(country.Airports.Count > 50, "US route airports missing");
     Assert(country.Cities.Select(city => city.Title).SequenceEqual(country.Cities.Select(city => city.Title).OrderBy(name => name, StringComparer.OrdinalIgnoreCase)), "Cities are not A-Z");
-    var cities = search.Search("Shang", null);
+    var cities = search.Search("Shang");
     var shanghai = cities.Single(result => result.Kind == LocationKind.City && result.Selection.Label == "Shanghai");
     Assert(shanghai.Subtitle == "China", "City should display its country name");
     Assert(shanghai.Selection.DisplayLabel == "Shanghai · China", "Selected city should display city and country");
@@ -61,26 +62,23 @@ Check("country and city search are classified and alphabetically sorted", () =>
 Check("airport names and partial codes return matching airports", () =>
 {
     var search = new LocationSearchService(WorldAirportRepository.Instance);
-    var narita = search.Search("Narita", null).Single(result => result.Kind == LocationKind.Airport && result.Selection.AirportId == WorldAirportRepository.Instance.FindAirport("NRT")!.Id);
+    var narita = search.Search("Narita").Single(result => result.Kind == LocationKind.Airport && result.Selection.AirportId == WorldAirportRepository.Instance.FindAirport("NRT")!.Id);
     Assert(narita.Title.Contains("Narita", StringComparison.OrdinalIgnoreCase), "Airport search results should keep the full airport name");
     Assert(narita.Selection.DisplayLabel == "Tokyo · NRT", "Selected airport should display city and code");
-    Assert(search.Search("pv", null).Any(result => result.Kind == LocationKind.Airport && result.Code == "PVG"), "Partial code search failed");
-    var ascending = search.Search("United", null).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
-    var reverse = search.Search("United", null, descending: true).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
+    Assert(search.Search("pv").Any(result => result.Kind == LocationKind.Airport && result.Code == "PVG"), "Partial code search failed");
+    var ascending = search.Search("United").Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
+    var reverse = search.Search("United", descending: true).Where(result => result.Kind == LocationKind.Country).Select(result => result.Title).ToArray();
     Assert(reverse.SequenceEqual(ascending.Reverse()), "Reverse sort failed");
 });
 
-Check("opposite airport filters locations by actual route connectivity", () =>
+Check("airport directory includes airports outside the bundled direct network", () =>
 {
     var repository = WorldAirportRepository.Instance;
     var search = new LocationSearchService(repository);
     var origin = LocationSelection.Airport(repository.FindAirport("PVG")!);
-    var destinations = search.Search("United States", origin);
-    Assert(destinations.Any(result => result.Kind == LocationKind.Country && result.Selection.CountryCode == "US"), "Connected country missing");
-    Assert(!destinations.Any(result => result.Kind == LocationKind.Airport && result.Code == "BOS"), "Unreachable airport leaked into results");
-    var route = repository.GetRoutes("PVG").First();
-    var reachable = repository.GetAirport(route.OriginId == repository.FindAirport("PVG")!.Id ? route.DestinationId : route.OriginId)!;
-    Assert(search.Search(reachable.IataCode, origin).Any(result => result.Kind == LocationKind.Airport && result.Code == reachable.DisplayCode), "Reachable airport missing");
+    var daxing = search.Search("PKX").Single(result => result.Kind == LocationKind.Airport && result.Code == "PKX");
+    Assert(search.ResolveRoutes(origin, daxing.Selection).Count == 0, "A missing direct route was inferred from the airport directory");
+    Assert(!search.Search("DE-0456").Any(result => result.Kind == LocationKind.Airport && result.Code == "DE-0456"), "Closed airport leaked into the directory");
 });
 
 Check("country, city, and airport selections resolve cross-level direct routes", () =>
@@ -116,7 +114,17 @@ Check("local airline logo catalog resolves known brands and falls back safely", 
     Assert(AirlineLogoCatalog.GetPath("MU")?.EndsWith("/MU.png") == true, "China Eastern logo missing");
     Assert(AirlineLogoCatalog.GetPath("AA", true)?.EndsWith("/AA-dark.png") == true, "Dark logo missing");
     Assert(AirlineLogoCatalog.GetPath("MU", true)?.EndsWith("/MU.png") == true, "Missing dark variant should reuse the light logo");
-    Assert(AirlineLogoCatalog.GetPath("HX") is null, "Unknown airline should use the code badge");
+    var hxLogo = AirlineLogoCatalog.GetPath("HX");
+    Assert(includesLocalAssets ? hxLogo?.EndsWith("/HX.png") == true : hxLogo is null, "Unexpected local Hong Kong Airlines icon");
+    if (includesLocalAssets)
+    {
+        var resources = new System.Resources.ResourceManager("TakeAFlight.g", typeof(AirlineLogoCatalog).Assembly);
+        using var icon = resources.GetStream("assets/airlines/hx.png", System.Globalization.CultureInfo.InvariantCulture);
+        Assert(icon is not null, "The local Hong Kong Airlines PNG was not packaged");
+    }
+    Assert(AirlineLogoCatalog.GetPath("UO")?.EndsWith("/UO.png") == true, "HK Express icon missing");
+    Assert(AirlineLogoCatalog.GetPath("3L")?.EndsWith("/3L.png") == true, "Shared airline marks are missing");
+    Assert(AirlineLogoCatalog.GetPath("ZZZ") is null, "Unknown airline should use the code badge");
 });
 
 Check("ambient routes include dense regional connections in both directions", () =>
@@ -138,6 +146,40 @@ Check("flight search sorts by circular distance to requested clock time", () =>
     Assert(flights.Count == 4, $"Expected four options, got {flights.Count}");
     Assert(flights[0].DepartureLabel == "18:20", $"Expected 18:20 first, got {flights[0].DepartureLabel}");
     Assert(flights.All(f => f.Route.Origin == "PVG" && f.Route.Destination == "HND"), "Route mismatch");
+});
+
+Check("offline search loads historical Hong Kong, U.S. and Brazilian flights", () =>
+{
+    var catalog = new FlightCatalog();
+    var airports = WorldAirportRepository.Instance;
+    var requestedDate = new DateTime(2026, 12, 1);
+    IReadOnlyList<FlightOption> Search(string from, string to) => catalog.FindFlights(
+        new RouteChoice(airports.FindAirport(from)!, airports.FindAirport(to)!), new TimeOnly(12, 0), requestedDate);
+
+    foreach (var flights in new[] { Search("HKG", "BKK"), Search("BKK", "HKG") })
+    {
+        Assert(flights.Any(flight => flight.Route.AirlineCode == "HX"), "Hong Kong Airlines missing");
+        Assert(flights.Any(flight => flight.Route.AirlineCode == "UO"), "HK Express missing");
+        Assert(flights.All(flight => flight.Source.Contains("non-HKG times estimated")), "HKIA timing label missing");
+        Assert(flights.All(flight => flight.DepartureLocal < requestedDate), "Historical date lost");
+        if (includesLocalAssets)
+        {
+            Assert(flights.Where(flight => flight.Route.AirlineCode is "HX" or "UO")
+                .All(flight => flight.AircraftDisplayName.Length > 0 && !flight.AircraftIsEstimated),
+                "Observed Hong Kong aircraft models missing from the local build");
+        }
+    }
+
+    var express = Search("HKG", "BKK").Single(flight => flight.FlightNumber == "UO 704");
+    Assert(express.AircraftFlightLabel == (includesLocalAssets ? "A321neo·UO704" : "UO704"),
+        "The card should display a model only when available in this build");
+    var bts = Search("JFK", "LAX");
+    Assert(bts.Any(flight => flight.Source == "Historical BTS timetable" && flight.UtcOffsetDifference == -3), "BTS flight and timezone missing");
+    Assert(bts.Count(flight => flight.AircraftDisplayName.Length > 0) > 30, "BTS tail number join dropped aircraft models");
+    var anac = Search("GRU", "GIG");
+    Assert(anac.Any(flight => flight.Source == "Historical ANAC timetable" && flight.Route.AirlineCode == "G3"), "ANAC GOL flight missing");
+    Assert(anac.Any(flight => flight.AircraftDisplayName.Length == 0 &&
+        flight.AircraftFlightLabel == flight.FlightNumber.Replace(" ", string.Empty)), "Unknown equipment should show just the flight number");
 });
 
 Check("clock distance wraps across midnight", () =>

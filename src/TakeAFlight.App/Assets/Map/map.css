@@ -56,6 +56,49 @@ html, body, #map {
     transform: none;
 }
 
+.glass-island.sidebar-tools {
+    box-shadow: 0 6px 17px rgba(0, 0, 0, .25);
+}
+
+.glass-island.airport-picker {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: blur(28px) saturate(120%);
+    -webkit-backdrop-filter: blur(28px) saturate(120%);
+    transform: none;
+    transition: opacity .16s ease;
+}
+
+.location-airport-pin {
+    --pin: #168c7c;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: var(--pin);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, .24);
+    pointer-events: none;
+}
+
+.location-airport-pin[data-side="arrival"] {
+    --pin: #a56d20;
+}
+
+.location-airport-pin span {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: var(--pin);
+    color: white;
+    font: 600 11px "Segoe UI", sans-serif;
+    white-space: nowrap;
+}
+
 #loading {
     position: absolute;
     z-index: 3;

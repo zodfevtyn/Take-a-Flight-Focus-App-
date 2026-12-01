@@ -11,26 +11,26 @@ TakeAFlight is a native Windows focus timer that turns a work session into a fli
 ## Highlights
 
 - **Native Windows experience** — Built with WPF on .NET 8, with rounded Windows 11 chrome, macOS-style window controls, smooth transitions, and a map-first layout.
-- **Stacked flight deck** — Recent journeys stack like a deck of boarding passes: earlier flights peek above with their airline and flight number, later flights peek below as thin edges, the deck stays anchored 16 px above the sidebar bottom, and extra middle cards appear as the window gets taller.
+- **Stacked flight cards** — The recent-flight deck sits 16 px above the sidebar bottom and reveals more full cards as the window gets taller. Search results use the same scrolling interaction, with a separate flight selection and Start button.
 - **Immersive flight map** — A full-window MapLibre map with an animated globe-to-map introduction, weighted ambient routes, moving aircraft, and a SkiaSharp offline globe fallback.
-- **Global location search** — Search by country, city, airport name, IATA, ICAO, GPS, or local code. Results are filtered by real direct-route connectivity and support country/city/airport cross-matching.
-- **Route-first flight lookup** — Broad locations resolve to concrete airport pairs before timetable lookup, with A–Z and reverse sorting for countries and cities.
+- **Global location picker** — Browse countries, cities and airports, jump by letter, or search by name, IATA, ICAO, GPS or local code. The map previews both selections and draws a route after search.
+- **Direct-flight search** — Country and city selections resolve to airport pairs. Choose a flight from the bundled historical catalog or query AirLabs with your own key.
 - **Focus as flight** — A selected route becomes a boarding pass, a live flight progress view, and a passport record on arrival.
 - **Time-aware themes** — Daylight, golden hour, blue hour, and night palettes follow the flight's local time.
-- **Local airline identity** — Bundled airline icons load locally, with dark variants and a code-badge fallback for missing airlines.
-- **Performance visibility** — A compact always-on overlay shows WPF render FPS, frame time, and a rolling fluctuation graph.
-- **Offline-friendly core** — Airport data, route data, icons, and the fallback globe are bundled. The online vector map needs internet access.
+- **Local airline identity** — The app bundles 173 airline icon or logo sets, with dark variants where provided and a code badge for other airlines.
+- **Performance visibility** — Separate WPF render-loop and WebView2 map FPS readings appear in the overlay with two graph lines and WPF frame time.
+- **Offline-friendly core** — Airports, direct routes, historical flights, airline icons, and the fallback globe are bundled. The online vector map needs internet access.
 
 ## How it works
 
 1. Pick a focus length and departure time.
 2. Choose an origin and destination as a country, city, or airport.
-3. TakeAFlight checks the bundled undirected route graph and shows matching direct airport pairs.
-4. Confirm a route, then query the nearest offline demo times or optional live AirLabs schedules.
-5. Start the focus session and follow the aircraft along a great-circle route.
+3. Select **Search flights** to show available options for the direct airport pairs.
+4. Select a flight card and press **Start**, or double-click the card.
+5. Follow the aircraft along a great-circle route during the focus session.
 6. When the session ends, the ticket and distance are saved to the local passport.
 
-The bundled route table is a static snapshot, not a live schedule. Offline flight times are representative or estimated and must not be used for real travel decisions.
+Offline results use historical times where available, with demo schedules or estimates as fallbacks. The catalog is for focus sessions and cannot confirm current service.
 
 ## Technology stack
 
@@ -42,10 +42,10 @@ The bundled route table is a static snapshot, not a live schedule. Offline fligh
 | Offline globe | SkiaSharp 2.88.9 and SkiaSharp.Views.WPF 2.88.9 |
 | Map tiles | OpenFreeMap vector tiles based on OpenStreetMap |
 | Projection | Globe / Mercator interpolation with great-circle routes |
-| Local data | Embedded text resources and bundled JSON |
+| Local data | Embedded text, compressed flight snapshot and bundled JSON |
 | Optional live data | AirLabs Schedules API with a user-supplied key |
 | Secret storage | Windows DPAPI through `ProtectedData` |
-| Icons | Soaring Symbols 0.6.1, rendered to local PNG assets |
+| Icons | Soaring Symbols 0.6.2, rendered to local PNG assets |
 | Typography | SF Pro / SF Mono when installed, with Segoe UI / Consolas fallbacks |
 
 No proprietary SF font files are bundled.
@@ -70,6 +70,8 @@ dotnet run --project src/TakeAFlight.App/TakeAFlight.App.csproj -c Release
 ```
 
 If WebView2 is unavailable, the application keeps the bundled SkiaSharp globe as a fallback.
+
+To rebuild the Windows executable into one of two rotating build folders, run `powershell -ExecutionPolicy Bypass -File .\tools\build-app.ps1`. The script prints the executable path under `artifacts/app-a/` or `artifacts/app-b/`.
 
 ### Run tests
 
@@ -102,7 +104,9 @@ The output is written to the ignored `artifacts/` directory.
 | [OpenFreeMap](https://openfreemap.org/) | Online vector map tiles | Free tile service; map data © OpenStreetMap contributors, ODbL |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Base map data | ODbL 1.0 |
 | [MapLibre GL JS](https://maplibre.org/) | Vector map rendering | BSD-3-Clause |
-| [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) | Bundled fallback globe land geometry | Public domain |
+| [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) | Globe geometry and country highlights | Public domain |
+| Hong Kong International Airport, U.S. BTS and Brazil ANAC | Historical offline flight options | Source attribution and snapshot dates in [DATA_SOURCES.txt](src/TakeAFlight.App/Assets/DATA_SOURCES.txt) |
+| [Mictronics Aircraft Database](https://github.com/Mictronics/aircraft-database) | Aircraft types matched to U.S. BTS tail numbers | Open Data Commons Attribution License 1.0 |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) | Offline globe rendering | MIT |
 | [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | WPF map composition host | MIT |
 | [Soaring Symbols](https://github.com/soaring-symbols/soaring-symbols) | Airline logos and metadata | Code/data MIT; airline marks remain trademarks of their owners |
@@ -113,7 +117,9 @@ Current bundled data snapshot:
 - **86,418** airports and landing sites
 - **3,416** airports with route records
 - **19,235** unique undirected direct-route pairs
-- **43** locally bundled airline icon sets
+- **49,447** historical flight records across **7,118** directional airport pairs
+- **44,305** U.S. records matched to an aircraft type
+- **173** bundled airline icon or logo sets
 
 See [DATA_SOURCES.txt](src/TakeAFlight.App/Assets/DATA_SOURCES.txt) for the full notice and the included Soaring Symbols license and disclaimer.
 
@@ -126,12 +132,14 @@ TakeAFlight/
 │     ├─ Assets/
 │     │  ├─ Airlines/       Local PNG airline icons and notices
 │     │  ├─ Map/            MapLibre HTML, CSS, JS, and licenses
-│     │  └─ WorldData/      Generated airport and route datasets
+│     │  └─ WorldData/      Airports, routes, country boundaries and historical flights
 │     ├─ Models/            Flight, location, and route models
 │     ├─ Services/          Search, catalogs, data access, and APIs
 │     ├─ Rendering/         SkiaSharp globe and geometry
 │     ├─ ViewModels/        Focus and flight state
 │     ├─ MainWindow.xaml    Main WPF interface
+│     ├─ AirportPicker      Country, city and airport selection
+│     ├─ FlightSearchResults  Flight selection and Start
 │     ├─ FlightTicketCard   Boarding-pass style flight card
 │     ├─ RecentFlightsPanel Stacked, draggable recent-flight deck
 │     └─ RenderStatsOverlay FPS and frame-time overlay
@@ -148,9 +156,10 @@ TakeAFlight/
 - Theme palettes live in `src/TakeAFlight.App/Services/TimeTheme.cs`.
 - Ambient route selection and map animation live in `src/TakeAFlight.App/Assets/Map/app.js`.
 - Global airport and route data can be regenerated with `tools/build_world_data.py`.
-- Airline PNG assets can be regenerated with `tools/build_airline_icons.mjs`.
+- Airline PNG assets can be regenerated with `tools/build_airline_icons.mjs` and their colors with `tools/build_airline_colors.py`.
+- The historical catalog can be regenerated from staged source data with `tools/build_flight_snapshot.py`.
 
-The raw `data/` folder and downloaded icon package are ignored by Git. Generated assets required for normal builds are committed under `src/TakeAFlight.App/Assets/`.
+Git ignores the raw downloads and local-only assets under `data/`. The repository includes the generated assets required for a normal build.
 
 ## Privacy and offline behavior
 
@@ -163,10 +172,11 @@ The raw `data/` folder and downloaded icon package are ignored by Git. Generated
 ## Known limitations
 
 - The global route graph is a static 2026-11-29 snapshot and does not guarantee current service.
-- Offline timetables are illustrative or estimated. Enable AirLabs with your own key for live schedule queries, subject to its free-plan limits.
+- Historical coverage currently consists of U.S. domestic flights, Brazil-linked flights and Hong Kong passenger flights. The Hong Kong source supplies the HKG-side clock time. Other airport times and durations for those records are estimates.
+- Aircraft types appear where supported by the data. A reference type from the demo catalog is marked with `≈`.
+- Broad searches return up to 100 results. Live AirLabs queries require your own key and are subject to plan limits.
 - The vector map requires WebView2 and internet access.
 - Airline icon coverage is partial; unknown airlines display a compact code badge.
-- The render overlay measures the WPF render loop, not the internal frame rate of the WebView2 map.
 - TakeAFlight currently targets Windows x64 only.
 
 ## Third-party trademarks

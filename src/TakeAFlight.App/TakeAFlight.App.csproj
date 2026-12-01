@@ -13,6 +13,7 @@
     <Version>0.1.0</Version>
     <Product>TakeAFlight</Product>
     <Description>把专注时间变成一段抵达。</Description>
+    <LocalAssetsDirectory>$(MSBuildThisFileDirectory)..\..\data\local</LocalAssetsDirectory>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
@@ -33,16 +34,24 @@
     <Resource Include="Assets\world.geojson" />
     <EmbeddedResource Include="Assets\WorldData\world-airports.txt" />
     <EmbeddedResource Include="Assets\WorldData\world-routes.txt" />
-    <EmbeddedResource Include="Assets\Airlines\available-logos.txt" />
-    <EmbeddedResource Include="Assets\Airlines\airline-colors.json" />
+    <EmbeddedResource Include="Assets\WorldData\historical-flights.txt.gz" Condition="'$(IncludeLocalAssets)' != 'true'" />
+    <EmbeddedResource Include="Assets\Airlines\available-logos.txt" Condition="'$(IncludeLocalAssets)' != 'true'" />
+    <EmbeddedResource Include="Assets\Airlines\airline-colors.json" Condition="'$(IncludeLocalAssets)' != 'true'" />
     <Resource Include="Assets\Airlines\*.png" />
     <Content Include="Assets\Airlines\SoaringSymbols-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Airlines\SoaringSymbols-DISCLAIMER.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\WorldData\world-airports-map.json" />
     <Resource Include="Assets\WorldData\world-routes-map.json" />
     <Resource Include="Assets\WorldData\world-data-meta.json" />
+    <Resource Include="Assets\WorldData\world-country-boundaries.json" />
     <Resource Include="Assets\app.ico" />
     <Content Include="Assets\DATA_SOURCES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\Map\**\*" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IncludeLocalAssets)' == 'true'">
+    <EmbeddedResource Include="$(LocalAssetsDirectory)\historical-flights.txt.gz" LogicalName="TakeAFlight.App.Assets.WorldData.historical-flights.txt.gz" />
+    <EmbeddedResource Include="$(LocalAssetsDirectory)\available-logos.txt" LogicalName="TakeAFlight.App.Assets.Airlines.available-logos.txt" />
+    <EmbeddedResource Include="$(LocalAssetsDirectory)\airline-colors.json" LogicalName="TakeAFlight.App.Assets.Airlines.airline-colors.json" />
+    <Resource Include="$(LocalAssetsDirectory)\HX.png" Link="Assets\Airlines\HX.png" />
   </ItemGroup>
 </Project>

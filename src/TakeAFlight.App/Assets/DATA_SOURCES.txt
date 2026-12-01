@@ -4,6 +4,9 @@ Map geometry
 - Natural Earth, 1:110m land polygons
 - Public domain: https://www.naturalearthdata.com/about/terms-of-use/
 - Bundled file: Assets/world.geojson
+- Natural Earth v5.1.2, 1:50m admin-0 map units, grouped by ISO alpha-2 code for selection highlights.
+- Source: https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_map_units.geojson
+- Bundled file: Assets/WorldData/world-country-boundaries.json
 
 Optional live flight data
 - AirLabs Data API: https://airlabs.co/docs/
@@ -15,11 +18,26 @@ Demo flight catalog
 - Airport coordinates and representative airline routes/times are bundled for offline demonstration.
 - Demo schedules are illustrative and must not be used for real travel decisions.
 
+Offline historical flight catalog
+- Airport Authority Hong Kong and the HKSAR Government via DATA.GOV.HK: https://data.gov.hk/en-data/dataset/aahk-team1-flight-info
+- HKIA terms and attribution: https://data.gov.hk/en/terms-and-conditions
+- HKIA sample: passenger arrivals and departures on 2026-11-23 through 2026-11-29. The HKIA clock time is sourced. The other airport's time and the duration are estimates.
+- U.S. Bureau of Transportation Statistics, TranStats Reporting Carrier On-Time Performance (1987-present), December 2025: https://www.transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=b0-gvzr&gnoyr_VQ=FGJ
+- BTS mirror: https://www.dolthub.com/repositories/timsehn/bts-ontime
+- Brazil Agência Nacional de Aviação Civil, Voo Regular Ativo (VRA), July 2026: https://www.anac.gov.br/acesso-a-informacao/dados-abertos/areas-de-atuacao/voos-e-operacoes-aereas/voo-regular-ativo-vra
+- ANAC mirror: https://github.com/vcasadei/anac-data
+- BTS and ANAC provide scheduled clock times from historical records. The ANAC import is limited to known scheduled passenger operators. ANAC times are converted from Brasília time to airport-local time using OpenFlights airport time zone identifiers.
+- Each source retains a representative historical record per directional route, carrier and flight number. Dates reflect the source records.
+- U.S. aircraft models use the BTS tail number and the Mictronics Aircraft Database, via tar1090-db: https://github.com/Mictronics/aircraft-database and https://github.com/wiedehopf/tar1090-db
+- Mictronics Aircraft Database data are used under the Open Data Commons Attribution License 1.0: https://opendatacommons.org/licenses/by/1-0/
+- A model borrowed from the offline demo catalog is marked as a reference model in results. Some records have no model.
+- Bundled file: Assets/WorldData/historical-flights.txt.gz.
+
 Airline identification icons
-- Soaring Symbols 0.6.1: https://github.com/soaring-symbols/soaring-symbols
+- Soaring Symbols 0.6.2: https://github.com/soaring-symbols/soaring-symbols
 - Catalog data and source code: MIT. Airline marks remain trademarks of their respective owners.
 - See Assets/Airlines/SoaringSymbols-LICENSE and SoaringSymbols-DISCLAIMER.md.
-- PNG icons are rendered locally from the bundled source SVGs; the app makes no runtime CDN requests.
+- Soaring Symbols PNGs are rendered from upstream SVGs and bundled locally.
 
 Global airport and route preparation data
 - OurAirports airports.csv: https://davidmegginson.github.io/ourairports-data/airports.csv

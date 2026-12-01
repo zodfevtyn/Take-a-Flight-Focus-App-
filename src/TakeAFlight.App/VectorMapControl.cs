@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using TakeAFlight.App.Models;
@@ -21,11 +22,15 @@ public sealed class VectorMapControl : UserControl
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private bool isReady;
     private bool initializationStarted;
+    private bool glassGeometryDirty;
+    private bool glassGeometryUpdateScheduled;
     private string selectedGeometryKey = "";
     private string previewKey = "";
     private long stateSequence;
     private double[][] selectedRoute = [];
     private double[][][] previewRoutes = [];
+    private MapLocation? originLocation;
+    private MapLocation? destinationLocation;
 
     public VectorMapControl()
     {
@@ -69,10 +74,12 @@ public sealed class VectorMapControl : UserControl
         nameof(DestinationSelection), typeof(LocationSelection), typeof(VectorMapControl), new PropertyMetadata(null, OnMapPropertyChanged));
     public static readonly DependencyProperty RoutePreviewActiveProperty = DependencyProperty.Register(
         nameof(RoutePreviewActive), typeof(bool), typeof(VectorMapControl), new PropertyMetadata(false, OnMapPropertyChanged));
+    public static readonly DependencyProperty HasSearchFlightsProperty = DependencyProperty.Register(
+        nameof(HasSearchFlights), typeof(bool), typeof(VectorMapControl), new PropertyMetadata(false, OnMapPropertyChanged));
     public static readonly DependencyProperty GlassIslandsProperty = DependencyProperty.Register(
-        nameof(GlassIslands), typeof(IReadOnlyList<GlassIsland>), typeof(VectorMapControl), new PropertyMetadata(null, OnMapPropertyChanged));
+        nameof(GlassIslands), typeof(IReadOnlyList<GlassIsland>), typeof(VectorMapControl), new PropertyMetadata(null, OnGlassGeometryChanged));
     public static readonly DependencyProperty SidebarRectProperty = DependencyProperty.Register(
-        nameof(SidebarRect), typeof(Rect), typeof(VectorMapControl), new PropertyMetadata(Rect.Empty, OnMapPropertyChanged));
+        nameof(SidebarRect), typeof(Rect), typeof(VectorMapControl), new PropertyMetadata(Rect.Empty, OnGlassGeometryChanged));
 
     public FlightOption? SelectedFlight { get => (FlightOption?)GetValue(SelectedFlightProperty); set => SetValue(SelectedFlightProperty, value); }
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
@@ -86,6 +93,7 @@ public sealed class VectorMapControl : UserControl
     public LocationSelection? OriginSelection { get => (LocationSelection?)GetValue(OriginSelectionProperty); set => SetValue(OriginSelectionProperty, value); }
     public LocationSelection? DestinationSelection { get => (LocationSelection?)GetValue(DestinationSelectionProperty); set => SetValue(DestinationSelectionProperty, value); }
     public bool RoutePreviewActive { get => (bool)GetValue(RoutePreviewActiveProperty); set => SetValue(RoutePreviewActiveProperty, value); }
+    public bool HasSearchFlights { get => (bool)GetValue(HasSearchFlightsProperty); set => SetValue(HasSearchFlightsProperty, value); }
     public IReadOnlyList<GlassIsland>? GlassIslands { get => (IReadOnlyList<GlassIsland>?)GetValue(GlassIslandsProperty); set => SetValue(GlassIslandsProperty, value); }
     public Rect SidebarRect { get => (Rect)GetValue(SidebarRectProperty); set => SetValue(SidebarRectProperty, value); }
 
@@ -131,7 +139,7 @@ public sealed class VectorMapControl : UserControl
     {
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TakeAFlight", "Map", "v16");
         Directory.CreateDirectory(directory);
-        string[] files = ["index.html", "map.css", "app.js", "maplibre-gl.css", "maplibre-gl.mjs", "maplibre-gl-worker.mjs", "MapLibre-LICENSE.txt", "world-airports-map.json", "world-routes-map.json"];
+        string[] files = ["index.html", "map.css", "app.js", "maplibre-gl.css", "maplibre-gl.mjs", "maplibre-gl-worker.mjs", "MapLibre-LICENSE.txt", "world-airports-map.json", "world-routes-map.json", "world-country-boundaries.json"];
         foreach (var file in files)
         {
             var resourcePath = file.StartsWith("world-", StringComparison.Ordinal) ? "Assets/WorldData" : "Assets/Map";
@@ -156,6 +164,7 @@ public sealed class VectorMapControl : UserControl
                 isReady = true;
                 MapReady?.Invoke();
                 PostState();
+                QueueGlassGeometryUpdate();
             }
             else if (type == "error")
             {
@@ -164,7 +173,7 @@ public sealed class VectorMapControl : UserControl
             else if (type == "frame")
             {
                 var text = message.RootElement.GetProperty("message").GetString();
-                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps) && fps > 0)
+                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps) && double.IsFinite(fps) && fps >= 0)
                     FrameRateUpdated?.Invoke(fps);
             }
         }
@@ -187,6 +196,43 @@ public sealed class VectorMapControl : UserControl
         if (!isReady) return;
         var progress = Progress.ToString("R", CultureInfo.InvariantCulture);
         _ = SendScriptAsync($"window.takeAFlight?.updateProgress({progress});");
+    }
+
+    private static void OnGlassGeometryChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        => ((VectorMapControl)d).QueueGlassGeometryUpdate();
+
+    private void QueueGlassGeometryUpdate()
+    {
+        if (!isReady)
+            return;
+        glassGeometryDirty = true;
+        if (glassGeometryUpdateScheduled)
+            return;
+        glassGeometryUpdateScheduled = true;
+        _ = Dispatcher.InvokeAsync(SendGlassGeometryUpdatesAsync, DispatcherPriority.Loaded);
+    }
+
+    private async Task SendGlassGeometryUpdatesAsync()
+    {
+        try
+        {
+            while (glassGeometryDirty)
+            {
+                glassGeometryDirty = false;
+                var sidebar = SidebarRect;
+                var geometry = new
+                {
+                    islands = GlassIslands ?? Array.Empty<GlassIsland>(),
+                    sidebar = sidebar.IsEmpty ? null : new { x = sidebar.X, y = sidebar.Y, w = sidebar.Width, h = sidebar.Height }
+                };
+                var json = JsonSerializer.Serialize(geometry, JsonOptions);
+                await SendScriptAsync($"window.takeAFlight?.updateGlassGeometry({json});");
+            }
+        }
+        finally
+        {
+            glassGeometryUpdateScheduled = false;
+        }
     }
 
     private void PostState()
@@ -212,6 +258,8 @@ public sealed class VectorMapControl : UserControl
                 : [];
         }
         var preview = BuildPreview(origin, destination);
+        originLocation = BuildLocation(OriginSelection, originLocation);
+        destinationLocation = BuildLocation(DestinationSelection, destinationLocation);
         var state = new
         {
             sequence = ++stateSequence,
@@ -222,6 +270,8 @@ public sealed class VectorMapControl : UserControl
             followLocalTime = FollowLocalTime,
             followAircraft = FollowAircraft,
             reducedMotion = ReducedMotion,
+            originLocation,
+            destinationLocation,
             selectedKey,
             selected = selected is null ? null : new
             {
@@ -236,8 +286,6 @@ public sealed class VectorMapControl : UserControl
                 key = preview.Key,
                 routes = preview.Routes
             },
-            glassIslands = GlassIslands ?? Array.Empty<GlassIsland>(),
-            sidebar = SidebarRect.IsEmpty ? null : new { x = SidebarRect.X, y = SidebarRect.Y, w = SidebarRect.Width, h = SidebarRect.Height },
             theme = new
             {
                 dark = palette.IsDark,
@@ -254,6 +302,35 @@ public sealed class VectorMapControl : UserControl
         };
         var json = JsonSerializer.Serialize(state, JsonOptions);
         _ = SendScriptAsync($"window.takeAFlight?.updateState({json});");
+    }
+
+    private sealed record MapLocation(string Key, string Kind, string Label, string Code, string CountryCode, double[][] Points);
+
+    private static MapLocation? BuildLocation(LocationSelection? selection, MapLocation? current)
+    {
+        if (selection is null)
+            return null;
+        var key = SelectionKey(selection);
+        if (current?.Key == key)
+            return current;
+
+        var repository = WorldAirportRepository.Instance;
+        double[][] points;
+        if (selection.Kind == LocationKind.Airport)
+        {
+            var airport = repository.GetAirport(selection.AirportId);
+            points = airport is null ? [] : [[airport.Longitude, airport.Latitude]];
+        }
+        else
+        {
+            var airports = repository.SelectableAirportsFor(selection);
+            if (selection.Kind == LocationKind.Country)
+                airports = airports.OrderByDescending(airport => airport.ScheduledService)
+                    .ThenByDescending(airport => airport.Type == "large_airport").Take(1);
+            points = airports.Select(airport => new[] { airport.Longitude, airport.Latitude }).ToArray();
+        }
+        return new MapLocation(key, selection.Kind.ToString().ToLowerInvariant(), selection.Label,
+            selection.AirportCode, selection.CountryCode, points);
     }
 
     private (string Key, double[][][] Routes) BuildPreview(Airport? selectedOrigin, Airport? selectedDestination)
@@ -281,21 +358,20 @@ public sealed class VectorMapControl : UserControl
                     choice.Origin.Latitude, choice.Origin.Longitude,
                     choice.Destination.Latitude, choice.Destination.Longitude, 40)));
             }
-            if (routes.Count == 0 &&
-                OriginSelection.Kind == LocationKind.Airport && DestinationSelection.Kind == LocationKind.Airport)
-            {
-                var origin = WorldAirportRepository.Instance.GetAirport(OriginSelection.AirportId);
-                var destination = WorldAirportRepository.Instance.GetAirport(DestinationSelection.AirportId);
-                if (origin is not null && destination is not null)
-                {
-                    routes.Add(ToCoordinates(GlobeGeometry.GreatCircle(
-                        origin.Latitude, origin.Longitude, destination.Latitude, destination.Longitude, 48)));
-                }
-            }
             previewRoutes = routes.ToArray();
         }
         if (previewRoutes.Length == 0 && selectedRoute.Length > 0 && selectedOrigin is not null && selectedDestination is not null)
             return (previewKey, [selectedRoute]);
+        if (previewRoutes.Length == 0 && HasSearchFlights &&
+            OriginSelection.Kind == LocationKind.Airport && DestinationSelection.Kind == LocationKind.Airport)
+        {
+            var repository = WorldAirportRepository.Instance;
+            var origin = repository.GetAirport(OriginSelection.AirportId);
+            var destination = repository.GetAirport(DestinationSelection.AirportId);
+            if (origin is not null && destination is not null)
+                return (previewKey, [ToCoordinates(GlobeGeometry.GreatCircle(
+                    origin.Latitude, origin.Longitude, destination.Latitude, destination.Longitude, 40))]);
+        }
         return (previewKey, previewRoutes);
     }
 

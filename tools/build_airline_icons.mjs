@@ -4,58 +4,32 @@ import { fileURLToPath } from 'node:url';
 import { Resvg } from '../data/vendor/soaring-symbols/renderer/node_modules/@resvg/resvg-js/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const source = path.join(root, 'data/vendor/soaring-symbols/package/dist/airlines');
+const packageRoot = process.argv[2] ?? path.join(root, 'data/vendor/soaring-symbols/package');
+const source = path.join(packageRoot, 'dist/airlines');
 const output = path.join(root, 'src/TakeAFlight.App/Assets/Airlines');
 
-const airlineSlugs = {
-  AA: 'american-airlines',
-  AC: 'air-canada',
-  AF: 'air-france',
-  AI: 'air-india',
-  AR: 'aerolineas-argentinas',
-  AS: 'alaska-airlines',
-  AV: 'avianca',
-  AY: 'finnair',
-  B6: 'jetblue-airways',
-  BA: 'british-airways',
-  BR: 'eva-air',
-  CA: 'air-china',
-  CX: 'cathay-pacific',
-  CZ: 'china-southern-airlines',
-  DL: 'delta-air-lines',
-  DY: 'norwegian-air-shuttle',
-  EI: 'aer-lingus',
-  EK: 'emirates',
-  ET: 'ethiopian-airlines',
-  IB: 'iberia',
-  ITA: 'ita-airways',
-  JL: 'japan-airlines',
-  KE: 'korean-air',
-  KL: 'klm',
-  KQ: 'kenya-airways',
-  LA: 'latam-airlines-chile',
-  LH: 'lufthansa',
-  LO: 'lot-polish-airlines',
-  LX: 'swiss-international-air-lines',
-  MU: 'china-eastern-airlines',
-  NH: 'all-nippon-airways',
-  NZ: 'air-new-zealand',
-  OS: 'austrian-airlines',
-  QF: 'qantas',
-  QR: 'qatar-airways',
-  SK: 'scandinavian-airlines',
-  SQ: 'singapore-airlines',
-  TG: 'thai-airways-international',
-  TK: 'turkish-airlines',
-  TP: 'tap-air-portugal',
-  UA: 'united-airlines',
-  VN: 'vietnam-airlines',
-  VS: 'virgin-atlantic'
+const version = '0.6.2';
+const metadata = JSON.parse(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8'));
+if (metadata.version !== version) throw new Error(`Expected soaring-symbols ${version}, got ${metadata.version}`);
+const airlines = JSON.parse(await fs.readFile(path.join(packageRoot, 'dist/airlines.json'), 'utf8'));
+const sharedCodes = {
+  AI: 'air-india', AS: 'alaska-airlines', AV: 'avianca', EY: 'etihad-airways',
+  LH: 'lufthansa', QR: 'qatar-airways', SL: 'thai-lion-air',
+  TK: 'turkish-airlines', WN: 'southwest-airlines'
 };
+const airlineSlugs = new Map();
+for (const airline of airlines) {
+  const { iata, slug, marks, assets, defunct } = airline;
+  if (!/^[A-Z0-9]{2}$/.test(iata) || defunct || !(assets?.icon?.color || assets?.logo?.color)) continue;
+  if (sharedCodes[iata] && sharedCodes[iata] !== slug) continue;
+  if (airlineSlugs.has(iata)) throw new Error(`Ambiguous IATA code ${iata}`);
+  airlineSlugs.set(iata, marks ?? slug);
+}
+airlineSlugs.set('ITA', 'ita-airways');
 
 await fs.mkdir(output, { recursive: true });
-const manifest = ['# Soaring Symbols 0.6.1 | code|light|dark'];
-for (const [code, slug] of Object.entries(airlineSlugs)) {
+const manifest = [`# Soaring Symbols ${version} | code|light|dark`];
+for (const [code, slug] of [...airlineSlugs].sort(([a], [b]) => a.localeCompare(b))) {
   const directory = path.join(source, slug);
   const lightSvg = path.join(directory, 'icon.svg');
   const logoSvg = path.join(directory, 'logo.svg');
@@ -68,7 +42,8 @@ for (const [code, slug] of Object.entries(airlineSlugs)) {
   await fs.writeFile(path.join(output, lightName), renderer.render().asPng());
 
   let darkName = lightName;
-  const darkSource = await fs.access(darkSvg).then(() => darkSvg, () => fs.access(darkLogoSvg).then(() => darkLogoSvg, () => null));
+  const darkVariant = sourceSvg === lightSvg ? darkSvg : darkLogoSvg;
+  const darkSource = await fs.access(darkVariant).then(() => darkVariant, () => null);
   if (darkSource) {
     const dark = await fs.readFile(darkSource, 'utf8');
     darkName = `${code}-dark.png`;
@@ -79,6 +54,6 @@ for (const [code, slug] of Object.entries(airlineSlugs)) {
 
 await fs.writeFile(path.join(output, 'available-logos.txt'), `${manifest.join('\n')}\n`);
 for (const file of ['LICENSE', 'DISCLAIMER.md']) {
-  await fs.copyFile(path.join(root, 'data/vendor/soaring-symbols/package', file), path.join(output, `SoaringSymbols-${file}`));
+  await fs.copyFile(path.join(packageRoot, file), path.join(output, `SoaringSymbols-${file}`));
 }
-console.log(`Generated ${Object.keys(airlineSlugs).length} local airline logos.`);
+console.log(`Generated ${airlineSlugs.size} Soaring Symbols entries.`);

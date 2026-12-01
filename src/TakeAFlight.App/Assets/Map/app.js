@@ -19,6 +19,8 @@ const projection = {
     type: ['interpolate', ['linear'], ['zoom'], 2.8, 'globe', 5.2, 'mercator']
 };
 const homeZoom = 3.8;
+const idleDriftDegrees = 1.4;
+const idleDriftZoomFalloff = 1.25;
 const followAircraftZoom = 10.4;
 const followCameraDuration = 1200;
 const maxAmbientRoutes = 100;
@@ -29,6 +31,7 @@ const ambientPlaneDelay = 280;
 const ambientFlightDuration = 140000;
 const ambientRouteSegments = 24;
 const ambientPoolRefreshInterval = 45000;
+const emptyAmbientPoolRetryInterval = 1000;
 const ambientMinTakeoffInterval = 4500;
 const ambientTakeoffJitter = 6500;
 const ambientInitialTakeoffJitter = 5000;
@@ -68,9 +71,14 @@ let ambientLinesDirty = true;
 let ambientPlanesDirty = true;
 let introFallbackTimer = 0;
 let worldAirportFeatures = null;
-let worldAirportRecords = null;
+let airportsWithRoutes = null;
 let routeAdjacency = null;
 let airportPopup = null;
+let countryBoundaries = null;
+let countryBoundaryRequest = null;
+let locationLayerKey = '';
+let locationCameraKey = '';
+let selectedAirportMarkers = [];
 const solarTintCanvas = document.createElement('canvas');
 solarTintCanvas.width = 720;
 solarTintCanvas.height = 360;
@@ -268,6 +276,7 @@ function addSourcesAndLayers() {
     applyViewportPadding();
     addPlaneImage();
     addSolarTintLayer();
+    addLocationLayers();
     map.addSource('ambient-routes', { type: 'geojson', data: collection([]) });
     map.addSource('ambient-planes', { type: 'geojson', data: collection([]) });
     map.addSource('preview-routes', { type: 'geojson', data: collection([]) });
@@ -403,13 +412,42 @@ function addSourcesAndLayers() {
     applyTheme(latestState?.theme);
 }
 
+function addLocationLayers() {
+    map.addSource('location-areas', { type: 'geojson', data: collection([]) });
+    map.addSource('location-centers', { type: 'geojson', data: collection([]) });
+    const before = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+    const color = locationColor(latestState?.theme);
+    map.addLayer({
+        id: 'location-area-fill',
+        type: 'fill',
+        source: 'location-areas',
+        paint: { 'fill-color': color, 'fill-opacity': 0.32 }
+    }, before);
+    map.addLayer({
+        id: 'location-area-outline',
+        type: 'line',
+        source: 'location-areas',
+        paint: { 'line-color': color, 'line-width': 1.4, 'line-opacity': 0.82 }
+    }, before);
+    map.addLayer({
+        id: 'location-center',
+        type: 'circle',
+        source: 'location-centers',
+        paint: { 'circle-color': color, 'circle-radius': 4, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 }
+    });
+}
+
+function locationColor(theme) {
+    return ['case', ['==', ['get', 'side'], 'arrival'], theme?.gold ?? '#b97b25', theme?.accent ?? '#168c7c'];
+}
+
 async function loadWorldAirports() {
     try {
         if (!worldAirportFeatures) {
             const response = await fetch('./world-airports-map.json');
             if (!response.ok) throw new Error(`Airport data request failed: ${response.status}`);
             const data = await response.json();
-            worldAirportRecords = data.airports.map(airport => ({
+            const airports = data.airports.map(airport => ({
                 latitude: airport[0],
                 longitude: airport[1],
                 ident: airport[2],
@@ -420,7 +458,8 @@ async function loadWorldAirports() {
                 country: airport[7],
                 hasRoutes: airport[8] === 1
             }));
-            worldAirportFeatures = collection(worldAirportRecords.map(airport => featurePoint([airport.longitude, airport.latitude], {
+            airportsWithRoutes = airports.filter(airport => airport.hasRoutes);
+            worldAirportFeatures = collection(airports.map(airport => featurePoint([airport.longitude, airport.latitude], {
                 ident: airport.ident,
                 iata: airport.iata,
                 icao: airport.icao,
@@ -468,7 +507,7 @@ async function loadWorldRoutes() {
             destination.totalWeight += route.weight;
         }
         nextAmbientPoolRefreshAt = 0;
-        if (latestState && !latestState.selected && !latestState.preview?.routes?.length && !introActive)
+        if (latestState && !hasMapSelection(latestState) && !introActive)
             beginAmbientCycle();
     } catch (error) {
         post('error', error?.message || 'Route data is unavailable');
@@ -499,6 +538,10 @@ function applyTheme(theme) {
     setPaint('selected-route', 'line-color', theme.accent);
     setPaint('traveled-route', 'line-color', theme.gold);
     setPaint('flight-plane', 'icon-color', theme.accent);
+    const highlightColor = locationColor(theme);
+    setPaint('location-area-fill', 'fill-color', highlightColor);
+    setPaint('location-area-outline', 'line-color', highlightColor);
+    setPaint('location-center', 'circle-color', highlightColor);
     map.setLayoutProperty('solar-time-tint', 'visibility', latestState?.followLocalTime ? 'visible' : 'none');
     for (const layer of map.getStyle().layers) {
         if (layer.type !== 'symbol' || layer.id.startsWith('flight-') || layer.id.startsWith('ambient-')) continue;
@@ -521,6 +564,135 @@ function routeFitPadding(state) {
         bottom: 82,
         left: state?.sidebarExpanded ? 364 : 76
     };
+}
+
+function hasLocations(state) {
+    return Boolean(state?.originLocation || state?.destinationLocation);
+}
+
+function hasRouteDisplay(state) {
+    return Boolean(state?.selected || state?.preview?.routes?.length);
+}
+
+function hasMapSelection(state) {
+    return hasLocations(state) || hasRouteDisplay(state);
+}
+
+function loadCountryBoundaries() {
+    countryBoundaryRequest ??= fetch('./world-country-boundaries.json')
+        .then(response => {
+            if (!response.ok) throw new Error('Country boundaries unavailable');
+            return response.json();
+        })
+        .then(data => new Map(data.features.map(feature => [feature.properties.code, feature])))
+        .catch(() => new Map())
+        .then(boundaries => {
+            countryBoundaries = boundaries;
+            if (latestState) updateLocations(latestState);
+        });
+}
+
+// Choose the shortest span of longitude, including when points straddle the date line.
+function locationBounds(points) {
+    const longitudes = points.map(point => normalizedLongitude(point[0], 0)).sort((a, b) => a - b);
+    let gap = 0;
+    let west = longitudes[0];
+    for (let i = 0; i < longitudes.length; i++) {
+        const next = i + 1 < longitudes.length ? longitudes[i + 1] : longitudes[0] + 360;
+        const distance = next - longitudes[i];
+        if (distance > gap) {
+            gap = distance;
+            west = next;
+        }
+    }
+    west = normalizedLongitude(west, 0);
+    return [west, Math.min(...points.map(point => point[1])), west + 360 - gap, Math.max(...points.map(point => point[1]))];
+}
+
+function localHighlight(points, side) {
+    const [west, south, east, north] = locationBounds(points);
+    const center = [(west + east) / 2, (south + north) / 2];
+    const radiusLat = Math.max(0.075, (north - south) * 0.64);
+    const radiusLng = Math.max(radiusLat / Math.max(0.2, Math.cos(center[1] * Math.PI / 180)), (east - west) * 0.64);
+    const ring = Array.from({ length: 32 }, (_, i) => {
+        const angle = i * Math.PI / 16;
+        return [center[0] + radiusLng * Math.cos(angle), clamp(center[1] + radiusLat * Math.sin(angle), -90, 90)];
+    });
+    ring.push(ring[0]);
+    return {
+        center,
+        feature: { type: 'Feature', properties: { side }, geometry: { type: 'Polygon', coordinates: [ring] } },
+        bounds: [center[0] - radiusLng, center[1] - radiusLat, center[0] + radiusLng, center[1] + radiusLat]
+    };
+}
+
+function createAirportMarker(place, side) {
+    const pin = document.createElement('div');
+    pin.className = 'location-airport-pin';
+    pin.dataset.side = side;
+    pin.setAttribute('role', 'img');
+    pin.setAttribute('aria-label', place.label);
+    const badge = document.createElement('span');
+    badge.textContent = place.code;
+    pin.appendChild(badge);
+    return new maplibregl.Marker({ element: pin }).setLngLat(place.points[0]).addTo(map);
+}
+
+function updateLocations(state) {
+    const areasSource = map.getSource('location-areas');
+    const centersSource = map.getSource('location-centers');
+    if (!areasSource || !centersSource) return;
+    const locations = state.focusMode ? [] : [
+        [state.originLocation, 'departure'], [state.destinationLocation, 'arrival']
+    ].filter(([place], index, all) => place && (index === 0 || place.key !== all[0][0]?.key));
+    const usesCountries = locations.some(([place]) => place.kind === 'country');
+    const waitingForBoundaries = usesCountries && countryBoundaries === null;
+    if (waitingForBoundaries) loadCountryBoundaries();
+    const key = JSON.stringify([locations.map(([place, side]) => [place.key, side]), usesCountries && countryBoundaries !== null]);
+    const fit = locations.length > 0 && !waitingForBoundaries && !hasRouteDisplay(state);
+    if (!fit) locationCameraKey = '';
+    if (locationLayerKey === key && (!fit || locationCameraKey === key)) return;
+
+    const areas = [];
+    const centers = [];
+    const fitPoints = [];
+    const markers = [];
+    for (const [place, side] of locations) {
+        if (place.kind === 'country' && waitingForBoundaries) continue;
+        const country = place.kind === 'country' ? countryBoundaries?.get(place.countryCode) : null;
+        if (country) {
+            const [west, south, east, north] = country.properties.bounds;
+            areas.push({ ...country, properties: { side } });
+            fitPoints.push([west, south], [(west + east) / 2, (south + north) / 2], [east, north]);
+        } else if (place.points.length > 0 && place.kind === 'airport') {
+            markers.push([place, side]);
+            fitPoints.push(place.points[0]);
+        } else if (place.points.length > 0) {
+            const region = localHighlight(place.points, side);
+            const [west, south, east, north] = region.bounds;
+            areas.push(region.feature);
+            centers.push(featurePoint(region.center, { side }));
+            fitPoints.push([west, south], region.center, [east, north]);
+        }
+    }
+
+    if (locationLayerKey !== key) {
+        locationLayerKey = key;
+        areasSource.setData(collection(areas));
+        centersSource.setData(collection(centers));
+        selectedAirportMarkers.forEach(marker => marker.remove());
+        selectedAirportMarkers = markers.map(([place, side]) => createAirportMarker(place, side));
+    }
+    if (!fit || !fitPoints.length || locationCameraKey === key) return;
+    locationCameraKey = key;
+    const [west, south, east, north] = locationBounds(fitPoints);
+    map.fitBounds([[west, clamp(south, -85, 85)], [east, clamp(north, -85, 85)]], {
+        padding: routeFitPadding(state),
+        maxZoom: locations.length === 1 && locations[0][0].kind === 'airport' ? 10 : 9,
+        duration: state.reducedMotion ? 0 : 1050,
+        pitch: 0,
+        bearing: 0
+    });
 }
 
 function fitSelectedRoute(route, state) {
@@ -572,8 +744,9 @@ function updateSelected(state) {
     const hasPreview = Boolean(preview?.routes?.length);
     const routeMode = hasSelected || hasPreview;
     const selectedVisibility = hasSelected ? 'visible' : 'none';
-    map.setLayoutProperty('ambient-route', 'visibility', routeMode ? 'none' : 'visible');
-    map.setLayoutProperty('ambient-plane', 'visibility', routeMode ? 'none' : 'visible');
+    const ambientVisibility = routeMode || hasLocations(state) ? 'none' : 'visible';
+    map.setLayoutProperty('ambient-route', 'visibility', ambientVisibility);
+    map.setLayoutProperty('ambient-plane', 'visibility', ambientVisibility);
     map.setLayoutProperty('airport-route-point', 'visibility', routeMode ? 'none' : 'visible');
     map.setLayoutProperty('airport-local-point', 'visibility', routeMode ? 'none' : 'visible');
     map.setLayoutProperty('preview-route', 'visibility', hasPreview ? 'visible' : 'none');
@@ -593,10 +766,12 @@ function updateSelected(state) {
     }
 
     if (!hasSelected) {
-        map.getSource('selected-route')?.setData(collection([]));
-        map.getSource('traveled-route')?.setData(collection([]));
-        map.getSource('route-airports')?.setData(collection([]));
-        map.getSource('flight-plane')?.setData(collection([]));
+        if (selectedKey) {
+            map.getSource('selected-route')?.setData(collection([]));
+            map.getSource('traveled-route')?.setData(collection([]));
+            map.getSource('route-airports')?.setData(collection([]));
+            map.getSource('flight-plane')?.setData(collection([]));
+        }
         selectedKey = '';
         displayedProgress = 0;
         targetProgress = 0;
@@ -779,19 +954,18 @@ function chooseAmbientPlaneCount(distanceKm) {
     return maximum;
 }
 
-function pointInViewport(airport, bounds) {
+function sampleVisibleAirports(bounds) {
     const west = bounds.getWest();
     const east = bounds.getEast();
+    const south = bounds.getSouth();
+    const north = bounds.getNorth();
     const width = east >= west ? east - west : 360 - west + east;
-    const x = normalizedLongitude(airport.longitude, west);
-    return x >= 0 && x <= width && airport.latitude >= bounds.getSouth() && airport.latitude <= bounds.getNorth();
-}
-
-function sampleVisibleAirports(bounds) {
     const selected = [];
     let seen = 0;
-    for (const airport of worldAirportRecords) {
-        if (!airport.hasRoutes || !pointInViewport(airport, bounds)) continue;
+    for (const airport of airportsWithRoutes) {
+        if (airport.latitude < south || airport.latitude > north) continue;
+        const x = normalizedLongitude(airport.longitude, west);
+        if (x < 0 || x > width) continue;
         seen++;
         if (selected.length < ambientPoolSize) {
             selected.push(airport);
@@ -831,7 +1005,7 @@ function orientedRouteGeometry(route, departureIdent) {
 
 function rebuildAmbientRoutePool() {
     const now = performance.now();
-    if (!worldAirportRecords || !routeAdjacency) {
+    if (!airportsWithRoutes || !routeAdjacency) {
         ambientRoutePool = [];
         nextAmbientPoolRefreshAt = now + 1000;
         return;
@@ -855,7 +1029,7 @@ function rebuildAmbientRoutePool() {
     }
     ambientRoutePool = pool;
     ambientCursor = 0;
-    nextAmbientPoolRefreshAt = now + ambientPoolRefreshInterval;
+    nextAmbientPoolRefreshAt = now + (pool.length ? ambientPoolRefreshInterval : emptyAmbientPoolRetryInterval);
 }
 
 function spawnAmbientRoute(now) {
@@ -891,7 +1065,7 @@ function spawnAmbientRoute(now) {
 }
 
 function beginAmbientCycle() {
-    if (!latestState || latestState.selected || latestState.preview?.routes?.length || introActive) return;
+    if (!latestState || hasMapSelection(latestState) || introActive) return;
     if (!map.getSource('ambient-routes')) return;
     rebuildAmbientRoutePool();
     nextAmbientSpawnAt = 0;
@@ -919,8 +1093,8 @@ function updateAmbientTakeoffs(item, now) {
 }
 
 function updateAmbient(now, force = false) {
-    if (!latestState || latestState.selected || latestState.preview?.routes?.length || introActive) return;
-    if (!map.getSource('ambient-routes') || !routeAdjacency || !worldAirportRecords) return;
+    if (!latestState || hasMapSelection(latestState) || introActive) return;
+    if (!map.getSource('ambient-routes') || !routeAdjacency || !airportsWithRoutes) return;
     if (force || now - lastAmbientCull >= ambientCullInterval) {
         const bounds = map.getBounds();
         const previousCount = activeAmbient.length;
@@ -931,7 +1105,7 @@ function updateAmbient(now, force = false) {
         }
         lastAmbientCull = now;
     }
-    if (!ambientRoutePool.length || now >= nextAmbientPoolRefreshAt)
+    if (now >= nextAmbientPoolRefreshAt)
         rebuildAmbientRoutePool();
     while (activeAmbient.length < maxAmbientRoutes && now >= nextAmbientSpawnAt) {
         if (!spawnAmbientRoute(now)) {
@@ -991,7 +1165,7 @@ function finishIntro() {
     window.clearTimeout(introFallbackTimer);
     introFallbackTimer = 0;
     introActive = false;
-    if (!latestState?.selected && !latestState?.preview?.routes?.length && map.getZoom() < homeZoom - 0.6) {
+    if (!hasMapSelection(latestState) && map.getZoom() < homeZoom - 0.6) {
         map.jumpTo({ center: [110, 20], zoom: homeZoom });
     }
     lastInteraction = performance.now();
@@ -999,7 +1173,7 @@ function finishIntro() {
 }
 
 function startIntro() {
-    if (introStarted || latestState?.selected || latestState?.preview?.routes?.length || !map.isStyleLoaded()) return;
+    if (introStarted || hasMapSelection(latestState) || !map.isStyleLoaded()) return;
     introStarted = true;
     introActive = true;
     clearAmbient();
@@ -1032,7 +1206,7 @@ function interruptIntro() {
 
 function scheduleIntro() {
     window.setTimeout(() => {
-        if (introStarted || latestState?.selected || latestState?.preview?.routes?.length) return;
+        if (introStarted || hasMapSelection(latestState)) return;
         if (!map.isStyleLoaded()) {
             scheduleIntro();
             return;
@@ -1054,6 +1228,8 @@ function updateGlassIslands(islands) {
         if (!node) {
             node = document.createElement('div');
             node.className = 'glass-island';
+            if (island.key === 'airport-picker') node.classList.add('airport-picker');
+            if (island.key === 'sidebar-tools') node.classList.add('sidebar-tools');
             glassOverlay.appendChild(node);
             glassNodes.set(island.key, node);
         }
@@ -1078,21 +1254,19 @@ function applyViewportPadding() {
             ? { top: 58, bottom: 220, left: 0, right: 0 }
             : { top: 58, bottom: 0, left: latestState?.sidebarExpanded ? 296 : 0, right: 0 };
     map.setPadding(padding);
-    updateSidebarGlass(latestState);
 }
 
-function updateSidebarGlass(state) {
+function updateGlassGeometry(geometry) {
+    updateGlassIslands(geometry.islands);
     const node = document.getElementById('sidebar-glass');
-    if (!node) return;
-    const sidebar = state?.sidebar;
-    if (sidebar) {
+    const sidebar = geometry.sidebar;
+    if (node && sidebar) {
         node.style.left = `${sidebar.x}px`;
         node.style.top = `${sidebar.y}px`;
         node.style.width = `${sidebar.w}px`;
         node.style.height = `${sidebar.h}px`;
         node.style.bottom = 'auto';
     }
-    node.classList.toggle('visible', Boolean(state?.sidebarExpanded) && !state?.mapImmersive);
 }
 
 function resetCamera() {
@@ -1116,14 +1290,13 @@ function updateState(state) {
     const previous = latestState;
     latestState = state;
     targetProgress = state.progress;
-    const hasPreview = Boolean(state.preview?.routes?.length);
-    if (!state.selected && !hasPreview) scheduleIntro();
-    updateGlassIslands(state.glassIslands || []);
-    updateSidebarGlass(state);
+    const hasSelection = hasMapSelection(state);
+    if (!hasSelection) scheduleIntro();
+    document.getElementById('sidebar-glass')?.classList.toggle('visible', state.sidebarExpanded && !state.mapImmersive);
     if (!previous || previous.focusMode !== state.focusMode || previous.sidebarExpanded !== state.sidebarExpanded || previous.mapImmersive !== state.mapImmersive) {
         applyViewportPadding();
     }
-    if (!map.isStyleLoaded()) return;
+    if (!map.getSource('location-areas')) return;
     const darkChanged = currentStyleDark !== state.theme.dark;
     currentStyleDark = state.theme.dark;
     if (darkChanged) {
@@ -1132,15 +1305,18 @@ function updateState(state) {
     }
     applyTheme(state.theme);
     updateSolarTint();
-    if (state.selected || hasPreview) {
+    if (hasSelection) {
         interruptIntro();
-        clearAmbient();
+        if (!hasMapSelection(previous))
+            clearAmbient();
         updateSelected(state);
+        updateLocations(state);
         return;
     }
+    updateLocations(state);
     if (!introStarted) {
         startIntro();
-    } else if (previous?.selected || previous?.preview?.routes?.length) {
+    } else if (hasMapSelection(previous)) {
         resetCamera();
         map.once('moveend', beginAmbientCycle);
     }
@@ -1148,21 +1324,22 @@ function updateState(state) {
     updateAmbient(performance.now());
 }
 
-window.takeAFlight = { updateState, updateProgress };
+window.takeAFlight = { updateState, updateProgress, updateGlassGeometry };
 
 let frameCount = 0;
 let frameWindowStart = performance.now();
-function reportFrameRate(now) {
+map.on('render', () => {
     frameCount++;
+});
+setInterval(() => {
+    const now = performance.now();
     const elapsed = now - frameWindowStart;
-    if (elapsed >= 500) {
+    if (hasAnnouncedReady && elapsed > 0) {
         post('frame', (frameCount * 1000 / elapsed).toFixed(2));
-        frameCount = 0;
-        frameWindowStart = now;
     }
-    requestAnimationFrame(reportFrameRate);
-}
-requestAnimationFrame(reportFrameRate);
+    frameCount = 0;
+    frameWindowStart = now;
+}, 500);
 
 map.on('error', event => {
     if (!hasAnnouncedReady) post('error', event.error?.message || 'Vector map is unavailable');
@@ -1183,6 +1360,7 @@ map.on('style.load', () => {
     selectedKey = '';
     previewKey = '';
     lastCameraKey = '';
+    locationLayerKey = '';
     appliedThemeKey = '';
     addSourcesAndLayers();
     updateSolarTint(true);
@@ -1191,10 +1369,10 @@ map.on('style.load', () => {
     ambientLinesDirty = true;
     ambientPlanesDirty = true;
     if (latestState) {
-        updateGlassIslands(latestState.glassIslands || []);
         applyViewportPadding();
         updateSelected(latestState);
-        if (latestState.selected || latestState.preview?.routes?.length) {
+        updateLocations(latestState);
+        if (hasMapSelection(latestState)) {
             clearAmbient();
         } else if (!introStarted) {
             scheduleIntro();
@@ -1210,6 +1388,8 @@ function showAirportPopup(event) {
     if (!feature) return;
     const code = feature.properties.iata || feature.properties.ident;
     if (!code) return;
+    if ([latestState?.originLocation, latestState?.destinationLocation].some(place =>
+        place?.kind === 'airport' && place.code === code)) return;
     airportPopup ??= new maplibregl.Popup({ closeButton: false, offset: 10, className: 'airport-popup' });
     airportPopup.setLngLat(feature.geometry.coordinates).setText(code).addTo(map);
     map.getCanvas().style.cursor = 'pointer';
@@ -1231,7 +1411,7 @@ map.on('dragstart', () => {
     interruptIntro();
 });
 map.on('moveend', () => {
-    if (!latestState?.selected && !latestState?.preview?.routes?.length && !introActive) {
+    if (!hasMapSelection(latestState) && !introActive) {
         rebuildAmbientRoutePool();
         updateAmbient(performance.now(), true);
     }
@@ -1248,10 +1428,14 @@ map.on('touchstart', () => {
 setInterval(() => updateSolarTint(), 60000);
 
 setInterval(() => {
-    if (!latestState || latestState.selected || latestState.preview?.routes?.length || latestState.reducedMotion || introActive || performance.now() - lastInteraction < 5000) return;
+    if (!latestState || hasMapSelection(latestState) || latestState.reducedMotion || introActive || performance.now() - lastInteraction < 5000) return;
     const center = map.getCenter();
+    // World scale doubles per zoom level. Reduce the longitude step a little
+    // faster so the drift also slows down on screen as the user zooms in.
+    const zoomAboveHome = Math.max(0, map.getZoom() - homeZoom);
+    const drift = idleDriftDegrees * 2 ** (-idleDriftZoomFalloff * zoomAboveHome);
     map.easeTo({
-        center: [((center.lng + 1.4 + 540) % 360) - 180, center.lat],
+        center: [((center.lng + drift + 540) % 360) - 180, center.lat],
         duration: 10000,
         easing: value => value
     });
@@ -1266,7 +1450,7 @@ function frame(now) {
         updatePlane(displayedProgress);
         updateFollowCamera(now);
     }
-    if (!latestState?.reducedMotion && !latestState?.selected && !latestState?.preview?.routes?.length && now - lastAmbientUpdate > 33) {
+    if (!latestState?.reducedMotion && !hasMapSelection(latestState) && now - lastAmbientUpdate > 33) {
         lastAmbientUpdate = now;
         updateAmbient(now);
     }

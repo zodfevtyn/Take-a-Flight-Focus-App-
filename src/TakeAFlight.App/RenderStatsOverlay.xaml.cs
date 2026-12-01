@@ -10,13 +10,13 @@ namespace TakeAFlight.App;
 public partial class RenderStatsOverlay : UserControl
 {
     private const int SampleCapacity = 48;
-    private readonly DispatcherTimer sampleTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private readonly Queue<double> fpsSamples = new();
+    private readonly DispatcherTimer sampleTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly Queue<(double Wpf, double? Map)> fpsSamples = new();
     private readonly Stopwatch timestamp = new();
     private long frameCount;
     private long lastTimestamp;
-    private long lastMapSample;
-    private double displayFps;
+    private TimeSpan? lastRenderingTime;
+    private (double Fps, long Timestamp)? latestMapSample;
 
     public RenderStatsOverlay()
     {
@@ -24,8 +24,11 @@ public partial class RenderStatsOverlay : UserControl
         Loaded += (_, _) =>
         {
             timestamp.Restart();
-            lastTimestamp = timestamp.ElapsedMilliseconds;
+            lastTimestamp = 0;
             frameCount = 0;
+            lastRenderingTime = null;
+            latestMapSample = null;
+            fpsSamples.Clear();
             CompositionTarget.Rendering += OnRendering;
             sampleTimer.Tick += OnSample;
             sampleTimer.Start();
@@ -39,57 +42,71 @@ public partial class RenderStatsOverlay : UserControl
     }
 
     public void ReportMapFrameRate(double fps)
-    {
-        if (fps <= 0)
-            return;
-        lastMapSample = Environment.TickCount64;
-        displayFps = displayFps <= 0 ? fps : displayFps * 0.35 + fps * 0.65;
-        FpsText.Text = displayFps.ToString("F0", CultureInfo.InvariantCulture);
-        FrameTimeText.Text = $"{(1000.0 / displayFps).ToString("F1", CultureInfo.InvariantCulture)} ms";
-        fpsSamples.Enqueue(fps);
-        while (fpsSamples.Count > SampleCapacity)
-            fpsSamples.Dequeue();
-        DrawGraph();
-    }
+        => latestMapSample = (fps, timestamp.ElapsedMilliseconds);
 
-    private void OnRendering(object? _, EventArgs __) => frameCount++;
+    private void OnRendering(object? _, EventArgs e)
+    {
+        if (e is not RenderingEventArgs frame || frame.RenderingTime == lastRenderingTime)
+            return;
+        lastRenderingTime = frame.RenderingTime;
+        frameCount++;
+    }
 
     private void OnSample(object? _, EventArgs __)
     {
-        if (Environment.TickCount64 - lastMapSample < 1200)
-            return;
         var now = timestamp.ElapsedMilliseconds;
         var elapsed = Math.Max(1, now - lastTimestamp);
         lastTimestamp = now;
-        var fps = frameCount * 1000.0 / elapsed;
+        var wpfFps = frameCount * 1000.0 / elapsed;
         frameCount = 0;
-        if (fps <= 0)
-            return;
+        double? mapFps = latestMapSample is { } map && now - map.Timestamp < 1200 ? map.Fps : null;
 
-        displayFps = displayFps <= 0 ? fps : displayFps * 0.55 + fps * 0.45;
-        FpsText.Text = displayFps.ToString("F0", CultureInfo.InvariantCulture);
-        FrameTimeText.Text = $"{(1000.0 / displayFps).ToString("F1", CultureInfo.InvariantCulture)} ms";
+        WpfFpsText.Text = wpfFps.ToString("F0", CultureInfo.InvariantCulture);
+        MapFpsText.Text = mapFps?.ToString("F0", CultureInfo.InvariantCulture) ?? "--";
 
-        fpsSamples.Enqueue(fps);
-        while (fpsSamples.Count > SampleCapacity)
+        fpsSamples.Enqueue((wpfFps, mapFps));
+        if (fpsSamples.Count > SampleCapacity)
             fpsSamples.Dequeue();
         DrawGraph();
     }
 
     private void DrawGraph()
     {
-        var width = Graph.ActualWidth > 0 ? Graph.ActualWidth : 108;
-        var height = Graph.ActualHeight > 0 ? Graph.ActualHeight : 30;
-        var maximum = Math.Max(65, fpsSamples.DefaultIfEmpty(0).Max() * 1.08);
-        TargetLine.Y1 = TargetLine.Y2 = height - 60 / maximum * height;
-        var points = new PointCollection();
-        var samples = fpsSamples.ToArray();
-        for (var i = 0; i < samples.Length; i++)
+        var width = Graph.ActualWidth;
+        var height = Graph.ActualHeight;
+        var maximum = Math.Max(65, fpsSamples.Max(sample => Math.Max(sample.Wpf, sample.Map ?? 0)) * 1.08);
+        double ToY(double fps) => height - 1 - fps / maximum * Math.Max(0, height - 2);
+
+        TargetLine.X2 = width;
+        TargetLine.Y1 = TargetLine.Y2 = ToY(60);
+        WpfGraph.Data = DrawSeries(fpsSamples.Select(sample => (double?)sample.Wpf));
+        MapGraph.Data = DrawSeries(fpsSamples.Select(sample => sample.Map));
+
+        StreamGeometry DrawSeries(IEnumerable<double?> samples)
         {
-            var x = samples.Length <= 1 ? 0 : i / (double)(samples.Length - 1) * width;
-            var y = height - Math.Clamp(samples[i] / maximum, 0, 1) * height;
-            points.Add(new Point(x, y));
+            var geometry = new StreamGeometry();
+            using (var context = geometry.Open())
+            {
+                var index = SampleCapacity - fpsSamples.Count;
+                var connected = false;
+                foreach (var fps in samples)
+                {
+                    var x = index++ * width / (SampleCapacity - 1);
+                    if (fps is null)
+                    {
+                        connected = false;
+                        continue;
+                    }
+                    var point = new Point(x, ToY(fps.Value));
+                    if (connected)
+                        context.LineTo(point, true, false);
+                    else
+                        context.BeginFigure(point, false, false);
+                    connected = true;
+                }
+            }
+            geometry.Freeze();
+            return geometry;
         }
-        GraphLine.Points = points;
     }
 }

@@ -179,7 +179,12 @@ public sealed class GlobeControl : SKElement
         lastFrameSeconds = now;
 
         if (!isDragging && SelectedFlight is null && !ReducedMotion && now - lastInteraction > 1.5)
-            targetLongitude += delta * 1.15;
+        {
+            const double idleDriftReferenceZoom = 1.05;
+            const double idleDriftZoomFalloff = 1.25;
+            var scale = Math.Max(1, currentZoom / idleDriftReferenceZoom);
+            targetLongitude += delta * 1.15 * Math.Pow(scale, -idleDriftZoomFalloff);
+        }
         if (FollowAircraft && selectedRoute.Length > 1)
             UpdateSelectedCamera();
 
