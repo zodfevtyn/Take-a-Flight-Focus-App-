@@ -45,6 +45,8 @@ Global airport and route preparation data
 - OurAirports data is released to the public domain: https://ourairports.com/data
 - OpenFlights routes.dat: https://raw.githubusercontent.com/jpatokal/openflights/master/data/routes.dat
 - OpenFlights airport lookup: https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat
+- Airport time-zone identifiers are derived from the OpenFlights airport lookup and bundled in Assets/WorldData/airport-time-zones.txt.
+- Geographic time-zone lookup uses PhotoStructure tz-lookup 11.7.0 (CC0): https://github.com/photostructure/tz-lookup
 - OpenFlights database contents are provided under the Open Database License (ODbL): https://openflights.org/data.html#license
 - Bundled snapshot date: 2026-11-29. The route table is static and is not a live schedule source.
 
@@ -52,6 +54,7 @@ Online vector map
 - OpenFreeMap: https://openfreemap.org/
 - Map data: © OpenStreetMap contributors, ODbL 1.0
 - MapLibre GL JS: https://maplibre.org/ (BSD-3-Clause)
+- Night Lights (2016 VIIRS / Suomi NPP) imagery is provided by NASA EOSDIS GIBS: https://worldview.earthdata.nasa.gov/?l=VIIRS_Night_Lights
 - The map requires an internet connection; the bundled globe remains available as a fallback.
 
 Rendering

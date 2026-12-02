@@ -358,8 +358,17 @@ public sealed class OutlinedGlyph : Control
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
+        var geometry = CreateGlyphGeometry();
+        if (geometry is null) return;
+        if (Stroke is not null && StrokeThickness > 0)
+            drawingContext.DrawGeometry(null, new Pen(Stroke, StrokeThickness), geometry);
+        drawingContext.DrawGeometry(Foreground, null, geometry);
+    }
+
+    internal Geometry? CreateGlyphGeometry()
+    {
         if (string.IsNullOrEmpty(Text) || ActualWidth <= 0 || ActualHeight <= 0)
-            return;
+            return null;
         var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
         var formattedText = new FormattedText(
             Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -368,13 +377,11 @@ public sealed class OutlinedGlyph : Control
         var geometry = formattedText.BuildGeometry(new Point(0, 0));
         var bounds = geometry.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
-            return;
+            return null;
         geometry.Transform = new TranslateTransform(
             (ActualWidth - bounds.Width) / 2 - bounds.Left,
             (ActualHeight - bounds.Height) / 2 - bounds.Top);
         geometry.Freeze();
-        if (Stroke is not null && StrokeThickness > 0)
-            drawingContext.DrawGeometry(null, new Pen(Stroke, StrokeThickness), geometry);
-        drawingContext.DrawGeometry(Foreground, null, geometry);
+        return geometry;
     }
 }

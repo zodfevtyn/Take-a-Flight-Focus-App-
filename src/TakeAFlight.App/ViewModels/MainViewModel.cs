@@ -35,6 +35,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Stopwatch stopwatch = new();
     private TimeSpan elapsedBeforePause;
+    private readonly Stopwatch pauseStopwatch = new();
+    private TimeSpan totalPauseTime;
+    private int pauseCount;
+    public TimeSpan ActiveFlightElapsed => elapsedBeforePause + stopwatch.Elapsed;
+    public string PauseCounter
+    {
+        get
+        {
+            if (pauseCount == 0)
+                return "";
+            var seconds = (int)(IsPaused ? pauseStopwatch.Elapsed : totalPauseTime).TotalSeconds;
+            return seconds < 60 ? $"{pauseCount}·{seconds}s" : $"{pauseCount}·{seconds / 60}min{seconds % 60:D2}s";
+        }
+    }
     private TimeSpan requestedDeparture;
     private bool completionTriggered;
 
@@ -123,7 +137,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         });
         ToggleFollowAircraftCommand = new RelayCommand(_ => FollowAircraft = !FollowAircraft, _ => Page == AppPage.Focus);
         ToggleSidebarCommand = new RelayCommand(_ => IsSidebarCollapsed = !IsSidebarCollapsed, _ => Page != AppPage.Focus);
-        ToggleMapImmersiveCommand = new RelayCommand(_ => IsMapImmersive = !IsMapImmersive, _ => Page != AppPage.Focus);
+        ToggleMapImmersiveCommand = new RelayCommand(_ => IsMapImmersive = !IsMapImmersive);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -147,6 +161,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         get => page;
         set
         {
+            if (value != AppPage.Focus)
+                FollowAircraft = false;
             if (!Set(ref page, value))
                 return;
             OnPropertyChanged(nameof(SidebarExpanded));
@@ -527,6 +543,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (Set(ref followLocalTime, value))
             {
                 OnPropertyChanged(nameof(TimeThemeLabel));
+                lastThemeUpdate = DateTime.MinValue;
                 UpdateTheme();
             }
         }
@@ -770,17 +787,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void StartFocus()
     {
-        if (SelectedFlight is null)
+        if (SelectedFlight is not { } flight)
             return;
         stopwatch.Reset();
         elapsedBeforePause = TimeSpan.Zero;
         completionTriggered = false;
+        pauseStopwatch.Reset();
+        totalPauseTime = TimeSpan.Zero;
+        pauseCount = 0;
         IsPaused = false;
+        FollowAircraft = false;
+        OnPropertyChanged(nameof(PauseCounter));
         Progress = 0;
-        RemainingLabel = FormatRemaining(TimeSpan.FromMinutes(FocusMinutes));
+        var session = CreateSession(flight);
+        CurrentSession = session;
+        RemainingLabel = FormatRemaining(TimeSpan.FromMinutes(session.FocusMinutes));
         ElapsedLabel = "00:00";
         Page = AppPage.Focus;
-        CurrentSession = CreateSession();
+        lastThemeUpdate = DateTime.MinValue;
         UpdateTheme();
         stopwatch.Start();
         SearchMessage = "";
@@ -789,22 +813,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool CanChooseFlight(object? candidate)
         => Page == AppPage.Home && !IsBusy && candidate is FlightOption flight && FlightOptions.Contains(flight);
 
-    private FocusSession CreateSession()
+    private FocusSession CreateSession(FlightOption flight)
     {
         var startedAt = DateTime.Now;
-        var stable = SelectedFlight!.FlightNumber.GetHashCode(StringComparison.Ordinal);
+        var duration = Math.Max(1, flight.Route.DurationMinutes);
+        var stable = flight.FlightNumber.GetHashCode(StringComparison.Ordinal);
         return new FocusSession
         {
             Id = Guid.NewGuid().ToString("N"),
-            Flight = SelectedFlight,
-            FocusMinutes = FocusMinutes,
+            Flight = flight,
+            FocusMinutes = duration,
             StartedAt = startedAt,
-            ArrivedAt = startedAt.AddMinutes(FocusMinutes),
+            ArrivedAt = startedAt.AddMinutes(duration),
             Seat = $"{(char)('A' + Math.Abs(stable % 6))}{Math.Abs(stable % 38) + 1}",
             Gate = $"{((stable & 1) == 0 ? "A" : "B")}{Math.Abs(stable % 28) + 1}",
             BoardingPass = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes($"{SelectedFlight.FlightNumber}-{startedAt:O}")))[..6],
-            DistanceKm = SelectedFlight.DistanceKm > 0 ? SelectedFlight.DistanceKm : DistanceFor(SelectedFlight)
+                System.Text.Encoding.UTF8.GetBytes($"{flight.FlightNumber}-{startedAt:O}")))[..6],
+            DistanceKm = flight.DistanceKm > 0 ? flight.DistanceKm : DistanceFor(flight)
         };
     }
 
@@ -814,6 +839,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         if (IsPaused)
         {
+            pauseStopwatch.Stop();
+            totalPauseTime += pauseStopwatch.Elapsed;
             stopwatch.Start();
             IsPaused = false;
         }
@@ -822,8 +849,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             stopwatch.Stop();
             elapsedBeforePause += stopwatch.Elapsed;
             stopwatch.Reset();
+            pauseCount++;
+            pauseStopwatch.Restart();
             IsPaused = true;
         }
+        OnPropertyChanged(nameof(PauseCounter));
     }
 
     private void EndFocus()
@@ -842,16 +872,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void CompleteNow()
     {
-        if (Page != AppPage.Focus || SelectedFlight is null || completionTriggered)
+        if (Page != AppPage.Focus || SelectedFlight is not { } flight || completionTriggered)
             return;
         completionTriggered = true;
         stopwatch.Stop();
+        var session = CurrentSession ?? CreateSession(flight);
+        CurrentSession = session;
         Progress = 1;
         RemainingLabel = "00:00";
-        ElapsedLabel = FormatRemaining(TimeSpan.FromMinutes(FocusMinutes));
-        var session = CurrentSession ?? CreateSession();
+        ElapsedLabel = FormatRemaining(TimeSpan.FromMinutes(session.FocusMinutes));
         session.ArrivedAt = DateTime.Now;
-        CurrentSession = session;
         passportRecords.Insert(0, session);
         store.SavePassport(passportRecords);
         RefreshPassportStats();
@@ -880,15 +910,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ClockTimeText = now.ToString(use12Hour ? "%h:mm:ss" : "%H:mm:ss", culture);
         ClockPeriodText = use12Hour ? now.ToString(" tt", culture) : "";
         DateText = now.ToString("ddd, d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
-        UpdateTheme();
-        if (Page != AppPage.Focus || completionTriggered)
+        if (Page != AppPage.Focus || completionTriggered || CurrentSession is not { } session)
+        {
+            UpdateTheme();
             return;
+        }
 
-        var elapsed = elapsedBeforePause + (IsPaused ? TimeSpan.Zero : stopwatch.Elapsed);
-        var total = TimeSpan.FromMinutes(FocusMinutes);
+        if (IsPaused)
+            OnPropertyChanged(nameof(PauseCounter));
+        var elapsed = ActiveFlightElapsed;
+        var total = TimeSpan.FromMinutes(session.FocusMinutes);
         Progress = elapsed.TotalSeconds / total.TotalSeconds;
         RemainingLabel = FormatRemaining(total - elapsed);
         ElapsedLabel = FormatRemaining(elapsed);
+        UpdateTheme();
         if (elapsed >= total)
             CompleteNow();
     }
@@ -1029,34 +1064,66 @@ public sealed class MainViewModel : INotifyPropertyChanged
         return origin is not null && destination is not null ? RouteDistance.Between(origin, destination) : flight.DistanceKm;
     }
 
+    private double AirportUtcOffset(Airport airport, DateTime localTime) =>
+        (WorldAirportRepository.FindTimeZone(airport) ?? GeographicTimeZones.FindZone(airport.Latitude, airport.Longitude))?.GetUtcOffset(DateTime.SpecifyKind(localTime, DateTimeKind.Unspecified)).TotalHours
+        ?? catalog.FindAirport(airport.Iata)?.UtcOffset ?? Math.Round(airport.Longitude / 15);
+
+    public (DateTime Local, TimeSpan OffsetChange)? SimulatedFlightClock =>
+        SimulatedFlightTime() is { } flight ? (flight.Local, TimeSpan.FromHours(flight.OffsetChange)) : null;
+    public SolarPosition FlightSun { get; private set; }
+
+    private (DateTime Local, double Latitude, double Longitude, double Offset, double OffsetChange)? SimulatedFlightTime()
+    {
+        if (SelectedFlight is not { } flight || selectedOriginAirport is not { } origin || selectedDestinationAirport is not { } destination)
+            return null;
+        var start = Vec3.FromLatLon(origin.Latitude, origin.Longitude);
+        var end = Vec3.FromLatLon(destination.Latitude, destination.Longitude);
+        var (latitude, longitude) = GlobeGeometry.ToLatLon(Vec3.Slerp(start, end, Progress));
+        var date = flight.DepartureLocal == default ? DateTime.Today + flight.Departure : flight.DepartureLocal;
+        var originOffset = AirportUtcOffset(origin, date);
+        var departureUtc = DateTime.SpecifyKind(date.AddHours(-originOffset), DateTimeKind.Utc);
+        var nowUtc = departureUtc.AddMinutes(flight.Route.DurationMinutes * Progress);
+        var zone = Progress <= 0 ? WorldAirportRepository.FindTimeZone(origin)
+            : Progress >= 1 ? WorldAirportRepository.FindTimeZone(destination)
+            : GeographicTimeZones.FindZone(latitude, longitude);
+        var offset = zone?.GetUtcOffset(nowUtc).TotalHours ?? (Progress >= 1
+            ? originOffset + flight.UtcOffsetDifference
+            : Progress <= 0 ? originOffset : Math.Round(longitude / 15));
+        return (nowUtc.AddHours(offset), latitude, longitude, offset, offset - originOffset);
+    }
+
     private void UpdateTheme()
     {
-        var origin = selectedOriginAirport ?? OriginAirport;
-        var destination = selectedDestinationAirport ?? DestinationAirport;
-        var latitude = destination?.Latitude ?? origin?.Latitude ?? 31.1443;
-        var longitude = destination?.Longitude ?? origin?.Longitude ?? 121.808;
-        var utcOffset = destination?.UtcOffset ?? origin?.UtcOffset ?? 8;
-        if (Page == AppPage.Focus && origin is not null && destination is not null)
-        {
-            latitude = origin.Latitude + (destination.Latitude - origin.Latitude) * Progress;
-            longitude = origin.Longitude + GlobeGeometry.DeltaLongitude(destination.Longitude, origin.Longitude) * Progress;
-            utcOffset = origin.UtcOffset + (destination.UtcOffset - origin.UtcOffset) * Progress;
-        }
-        var systemOffset = TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalHours;
-        var localTime = DateTime.Now.AddHours(utcOffset - systemOffset);
+        var inFlight = Page == AppPage.Focus ? SimulatedFlightTime() : null;
+        var airport = DestinationAirport ?? OriginAirport;
+        var latitude = inFlight?.Latitude ?? airport?.Latitude ?? 31.1443;
+        var longitude = inFlight?.Longitude ?? airport?.Longitude ?? 121.808;
+        var utcOffset = inFlight?.Offset ?? (airport is null ? 8 : AirportUtcOffset(airport, DateTime.UtcNow));
+        var localTime = inFlight?.Local ?? DateTime.UtcNow.AddHours(utcOffset);
         var localLabel = localTime.ToString("HH:mm");
         if (FlightLocalTimeLabel != localLabel)
         {
             FlightLocalTimeLabel = localLabel;
             OnPropertyChanged(nameof(FlightLocalTimeLabel));
         }
+
+        var now = DateTime.UtcNow;
+        if ((now - lastThemeUpdate).TotalMilliseconds < 800)
+            return;
+        lastThemeUpdate = now;
+        if (FollowLocalTime)
+        {
+            var sun = TimeTheme.GetSolarPosition(localTime, latitude, longitude, utcOffset);
+            if (FlightSun != sun)
+            {
+                FlightSun = sun;
+                OnPropertyChanged(nameof(FlightSun));
+            }
+        }
         var updated = TimeTheme.Create(localTime, latitude, longitude, utcOffset, FollowLocalTime);
         if (palette == updated)
             return;
-        if (palette.Phase == updated.Phase && (DateTime.Now - lastThemeUpdate).TotalSeconds < 60)
-            return;
         palette = updated;
-        lastThemeUpdate = DateTime.Now;
         OnPropertyChanged(nameof(Palette));
         OnPropertyChanged(nameof(ThemePhaseLabel));
         OnPropertyChanged(nameof(IsDarkTheme));
@@ -1073,7 +1140,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         value = value < TimeSpan.Zero ? TimeSpan.Zero : value;
         var seconds = (int)Math.Ceiling(value.TotalSeconds);
         return seconds >= 3600
-            ? $"{seconds / 3600:D2}:{seconds % 3600 / 60:D2}:{seconds % 60:D2}"
+            ? $"{seconds / 3600}:{seconds % 3600 / 60:D2}:{seconds % 60:D2}"
             : $"{seconds / 60:D2}:{seconds % 60:D2}";
     }
 

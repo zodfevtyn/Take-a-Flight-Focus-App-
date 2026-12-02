@@ -19,9 +19,6 @@ public sealed class OutsideShadow : Decorator
     public static readonly DependencyProperty RadiusProperty = DependencyProperty.Register(
         nameof(Radius), typeof(double), typeof(OutsideShadow),
         new FrameworkPropertyMetadata(18d, FrameworkPropertyMetadataOptions.AffectsArrange));
-    public static readonly DependencyProperty RoundedCornersProperty = DependencyProperty.Register(
-        nameof(RoundedCorners), typeof(bool), typeof(OutsideShadow),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsArrange));
     public static readonly DependencyProperty CasterBrushProperty = DependencyProperty.Register(
         nameof(CasterBrush), typeof(Brush), typeof(OutsideShadow),
         new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsArrange));
@@ -30,7 +27,6 @@ public sealed class OutsideShadow : Decorator
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsArrange));
 
     public double Radius { get => (double)GetValue(RadiusProperty); set => SetValue(RadiusProperty, value); }
-    public bool RoundedCorners { get => (bool)GetValue(RoundedCornersProperty); set => SetValue(RoundedCornersProperty, value); }
     public Brush? CasterBrush { get => (Brush?)GetValue(CasterBrushProperty); set => SetValue(CasterBrushProperty, value); }
     public DropShadowEffect? Shadow { get => (DropShadowEffect?)GetValue(ShadowProperty); set => SetValue(ShadowProperty, value); }
 
@@ -46,9 +42,7 @@ public sealed class OutsideShadow : Decorator
             return arrangeSize;
         }
 
-        var shape = RoundedCorners
-            ? new RectangleGeometry(new Rect(arrangeSize), Radius, Radius)
-            : ContinuousGeometry.Create(arrangeSize.Width, arrangeSize.Height, Radius);
+        var shape = ContinuousGeometry.Create(arrangeSize.Width, arrangeSize.Height, Radius);
         var extent = new Rect(arrangeSize);
         var bleed = shadow.BlurRadius + shadow.ShadowDepth + 2;
         extent.Inflate(bleed, bleed);

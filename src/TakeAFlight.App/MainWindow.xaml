@@ -30,7 +30,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContentControl">
-                        <Border Background="{DynamicResource PanelRaisedBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="9" ClipToBounds="True">
+                        <local:ContinuousBorder Surface="{DynamicResource PanelRaisedBrush}" Outline="{DynamicResource BorderBrush}" OutlineThickness="1" Radius="9" ClipToBounds="True">
                             <Grid>
                                 <Image Margin="4" Stretch="Uniform">
                                     <Image.Style>
@@ -46,7 +46,7 @@
                                 </Image>
                                 <TextBlock x:Name="Badge" Text="{Binding AirlineBadge}" Foreground="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="9" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
-                        </Border>
+                        </local:ContinuousBorder>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding HasAirlineLogo}" Value="True">
                                 <Setter TargetName="Badge" Property="Visibility" Value="Collapsed" />
@@ -215,7 +215,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="{DynamicResource BgBrush}">
+    <Grid Background="{DynamicResource BgBrush}">
         <Grid x:Name="Root">
             <Border x:Name="MapLayer" Background="Transparent" PreviewMouseWheel="MapContainer_PreviewMouseWheel">
                 <Grid>
@@ -242,6 +242,7 @@
                                         IsDarkTheme="{Binding IsDarkTheme}"
                                         ReducedMotion="{Binding ReducedMotion}"
                                         AmbientFlights="{Binding AmbientFlights}" />
+                    <Rectangle x:Name="FlightSky" IsHitTestVisible="False" Opacity="0" />
                 </Grid>
             </Border>
 
@@ -260,7 +261,7 @@
                 <local:OutsideShadow CasterBrush="{Binding Surface, ElementName=SidebarToolbarSurface}" Radius="18">
                     <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="15" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.25" /></local:OutsideShadow.Shadow>
                 </local:OutsideShadow>
-                <local:ContinuousBorder x:Name="SidebarToolbarSurface" Surface="#33FFFFFF" Radius="18" />
+                <local:ContinuousBorder x:Name="SidebarToolbarSurface" Surface="#99FFFFFF" Radius="18" />
                 <local:ContinuousBorder x:Name="SidebarToolbarOutline" Surface="Transparent" Outline="#33888888" Radius="18">
                     <StackPanel Orientation="Horizontal" Margin="10,0">
                         <Button Content="{x:Static local:IconGlyphs.More}" Command="{Binding OpenSettingsCommand}" Style="{StaticResource SidebarToolButton}" AutomationProperties.Name="Settings" />
@@ -268,17 +269,7 @@
                     </StackPanel>
                 </local:ContinuousBorder>
             </Grid>
-            <Grid x:Name="ClockPanel" Margin="296,16,0,0" MouseLeftButtonDown="Header_MouseLeftButtonDown" Panel.ZIndex="200">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top">
-                    <TextBlock FontFamily="{StaticResource RoundedFont}" Foreground="Black" HorizontalAlignment="Center">
-                        <Run Text="{Binding ClockTimeText, Mode=OneWay}" FontSize="32" FontWeight="Light" />
-                        <Run Text="{Binding ClockPeriodText, Mode=OneWay}" FontSize="24" FontWeight="Normal" />
-                    </TextBlock>
-                    <TextBlock Text="{Binding DateText}" FontFamily="{StaticResource ProFont}" Foreground="Black" FontSize="16" FontWeight="Normal" HorizontalAlignment="Center" Margin="0,2,0,0" />
-                </StackPanel>
-            </Grid>
             <StackPanel x:Name="HeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Panel.ZIndex="250">
-                <StackPanel.RenderTransform><TranslateTransform x:Name="HeaderActionsTransform" X="0" /></StackPanel.RenderTransform>
                 <Button x:Name="PassportTopButton" Command="{Binding OpenPassportCommand}" Style="{StaticResource GlassPillButton}" Padding="0,0,12,0" Margin="0,0,8,0" HorizontalContentAlignment="Left" AutomationProperties.Name="My Passport">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -286,15 +277,21 @@
                         <TextBlock Grid.Column="1" Text="My Passport" FontFamily="{StaticResource ProFont}" FontSize="14" FontWeight="Normal" Foreground="Black" VerticalAlignment="Center" Margin="4,0,12,0" />
                     </Grid>
                 </Button>
-                <Button x:Name="TimeThemeButton" Content="☼" Command="{Binding ToggleTimeThemeCommand}" Style="{StaticResource GlassCircleButton}" Foreground="Black" Margin="0,0,8,0" AutomationProperties.Name="Toggle time theme" ToolTip="Time-based theme" />
+                <Button x:Name="FollowModeButton" Command="{Binding ToggleFollowAircraftCommand}" Style="{StaticResource GlassCircleButton}" Margin="0,0,8,0" AutomationProperties.Name="Follow aircraft" ToolTip="Follow aircraft" />
+                <Button x:Name="MusicButton" Click="Music_Click" Style="{StaticResource GlassCircleButton}" Margin="0,0,8,0" AutomationProperties.Name="Music controls" ToolTip="Music controls" />
+                <Button x:Name="TimeThemeButton" Command="{Binding ToggleTimeThemeCommand}" Style="{StaticResource GlassCircleButton}" Foreground="Black" Margin="0,0,8,0" AutomationProperties.Name="Toggle time theme" ToolTip="Time-based theme" />
                 <Button x:Name="ImmersiveMapButton" Content="{x:Static local:IconGlyphs.EnterFullscreen}" Command="{Binding ToggleMapImmersiveCommand}" Style="{StaticResource GlassCircleButton}" Foreground="Black" AutomationProperties.Name="Enter full-screen map" ToolTip="Full-screen map" />
             </StackPanel>
-            <StackPanel x:Name="FlightHeaderControls" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Panel.ZIndex="250" IsHitTestVisible="False">
-                <StackPanel.RenderTransform><TranslateTransform x:Name="FlightHeaderControlsTransform" X="220" /></StackPanel.RenderTransform>
-                <TextBlock Text="{Binding IsPaused, Converter={x:Static local:MainWindow.PauseTextConverter}}" Foreground="{DynamicResource AccentBrush}" FontSize="10" VerticalAlignment="Center" Margin="0,0,14,0" />
-                <Button x:Name="FollowModeButton" Content="{Binding FollowModeLabel}" Command="{Binding ToggleFollowAircraftCommand}" Style="{StaticResource GhostButton}" Foreground="Black" MinWidth="134" Padding="12,11" Margin="0,0,8,0" AutomationProperties.Name="Toggle aircraft camera mode" />
-                <Button x:Name="PauseFocusButton" Content="{Binding PauseLabel}" Command="{Binding PauseCommand}" Style="{StaticResource GhostButton}" Foreground="Black" Width="88" Margin="0,0,8,0" AutomationProperties.Name="Pause" />
-                <Button x:Name="EndFocusButton" Content="End session" Command="{Binding EndCommand}" Style="{StaticResource NavButton}" Foreground="Black" AutomationProperties.Name="End session" />
+            <StackPanel x:Name="FlightHeaderControls" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,16,0,0" Panel.ZIndex="325" Visibility="Collapsed">
+                <StackPanel.RenderTransform><TranslateTransform x:Name="FlightControlsTransform" X="16" /></StackPanel.RenderTransform>
+                <Button x:Name="EndFocusButton" Click="EndFlight_Click" Style="{StaticResource GlassCircleButton}" Foreground="Red" FontSize="20" Margin="0,0,8,0" AutomationProperties.Name="End flight" ToolTip="End flight" />
+                <Button x:Name="PauseFocusButton" Command="{Binding PauseCommand}" Style="{StaticResource GlassPillButton}" Width="36" Margin="0,0,8,0" AutomationProperties.Name="{Binding PauseLabel}">
+                    <StackPanel Orientation="Horizontal">
+                        <ContentControl x:Name="PauseGlyph" Width="16" VerticalAlignment="Center" />
+                        <TextBlock x:Name="PauseCounter" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Normal" Foreground="Black" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="FlightMoreButton" Style="{StaticResource GlassCircleButton}" AutomationProperties.Name="Flight options" ToolTip="Flight options" />
             </StackPanel>
             <Button x:Name="ImmersiveExitButton" Content="{x:Static local:IconGlyphs.ExitFullscreen}" Command="{Binding ToggleMapImmersiveCommand}"
                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Panel.ZIndex="260" Opacity="0" Visibility="Collapsed" Foreground="Black"
@@ -310,6 +307,7 @@
             <local:RenderStatsOverlay x:Name="RenderStatsOverlay" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,70,24,0" Panel.ZIndex="200" />
 
             <Grid x:Name="Sidebar" Width="288" HorizontalAlignment="Left" VerticalAlignment="Stretch" Margin="8">
+                <Grid.RenderTransform><TranslateTransform x:Name="SidebarTransform" /></Grid.RenderTransform>
                 <Grid.Resources>
                     <SolidColorBrush x:Key="TextBrush" Color="#162A33" />
                     <SolidColorBrush x:Key="MutedBrush" Color="#6E828C" />
@@ -320,18 +318,18 @@
                     <SolidColorBrush x:Key="AccentBrush" Color="#168C7C" />
                     <SolidColorBrush x:Key="GoldBrush" Color="#B97B25" />
                 </Grid.Resources>
-                <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24" RoundedCorners="True">
+                <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24">
                     <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="28" ShadowDepth="0" Color="Black" Opacity="0.16" /></local:OutsideShadow.Shadow>
                 </local:OutsideShadow>
-                <Border Background="#99FFFFFF" CornerRadius="24" IsHitTestVisible="False" />
-                <Border x:Name="SidebarSurface" Background="Transparent" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="24">
+                <local:ContinuousBorder x:Name="SidebarBackdrop" Surface="#99FFFFFF" Radius="24" IsHitTestVisible="False" />
+                <local:ContinuousBorder x:Name="SidebarSurface" Surface="Transparent" Outline="#33FFFFFF" BorderThickness="1" Radius="24">
                     <Grid x:Name="SidebarPageHost" ClipToBounds="True">
                         <Canvas x:Name="SidebarPages" Width="288">
                             <Canvas.RenderTransform><TranslateTransform x:Name="SidebarPagesTransform" X="0" /></Canvas.RenderTransform>
                             <Grid x:Name="SidebarHomePage" Width="288" Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}" Canvas.Left="0">
                                 <ScrollViewer x:Name="SidebarHomeScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Padding="0,60,0,0" ScrollChanged="SidebarScroll_ScrollChanged">
                                     <StackPanel x:Name="HomeSidebarContent" Margin="16,0">
-                                        <TextBlock Text="Focus" FontFamily="{StaticResource ProFont}" FontSize="24" FontWeight="Bold" Foreground="Black" />
+                                        <TextBlock x:Name="HomeFocusTitle" Text="Focus" FontFamily="{StaticResource ProFont}" FontSize="24" FontWeight="Bold" Foreground="Black" />
                                         <StackPanel x:Name="HomeFormPanel" Margin="0,28,0,0">
                                             <local:AirportSelector x:Name="OriginSelector" SelectedLocation="{Binding OriginSelection, Mode=TwoWay}" PlaceholderText="Departure" Glyph="{x:Static local:IconGlyphs.Departure}" OpenRequested="AirportSelector_OpenRequested" />
                                             <Grid Margin="0,16,0,0">
@@ -362,15 +360,6 @@
                                                     <TextBlock Text="Search flights" FontFamily="{StaticResource ProFont}" FontSize="12" FontWeight="Medium" Foreground="White" />
                                                 </StackPanel>
                                             </Button>
-                                            <TextBlock Text="{Binding SearchMessage}" Visibility="{Binding SearchMessage, Converter={StaticResource EmptyVisibility}}" FontSize="10" TextWrapping="Wrap" LineHeight="17" Margin="2,9,2,0" Foreground="{DynamicResource MutedBrush}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
-                                                        <Setter Property="FontSize" Value="10" />
-                                                        <Setter Property="LineHeight" Value="17" />
-                                                        <Style.Triggers><DataTrigger Binding="{Binding HasSearchError}" Value="True"><Setter Property="Foreground" Value="#C45B52" /></DataTrigger></Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
                                         </StackPanel>
                                         <TextBlock x:Name="RecentFlightsTitle" Text="Recent 10 flights" FontFamily="{StaticResource ProFont}" FontSize="16" FontWeight="Medium" Foreground="Black" Margin="0,24,0,16" />
                                         <local:RecentFlightsPanel x:Name="HomeFlightsPanel" Width="288" Height="300" Margin="-16,0" ItemsSource="{Binding RecentRoutes}" StartWithTopStack="True">
@@ -390,17 +379,17 @@
                                                        Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}"
                                                        SelectedFlight="{Binding SelectedFlight}" Canvas.Left="288" IsHitTestVisible="False" />
                         </Canvas>
-                        <Rectangle x:Name="SidebarTopFade" Height="52" VerticalAlignment="Top" IsHitTestVisible="False" Panel.ZIndex="50"
-                                   RadiusX="24" RadiusY="24" Opacity="0">
-                            <Rectangle.Fill>
+                        <local:ContinuousBorder x:Name="SidebarTopFade" Height="52" VerticalAlignment="Top" IsHitTestVisible="False" Panel.ZIndex="50"
+                                   Radius="24" Opacity="0">
+                            <local:ContinuousBorder.Surface>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                     <GradientStop Color="#FFFFFFFF" Offset="0" />
                                     <GradientStop Color="#00FFFFFF" Offset="1" />
                                 </LinearGradientBrush>
-                            </Rectangle.Fill>
-                        </Rectangle>
+                            </local:ContinuousBorder.Surface>
+                        </local:ContinuousBorder>
                     </Grid>
-                </Border>
+                </local:ContinuousBorder>
             </Grid>
             <local:AirportPicker x:Name="AirportMenu" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Panel.ZIndex="180" />
             <Grid x:Name="HomePage">
@@ -412,9 +401,10 @@
                 </Grid.Style>
             </Grid>
 
-            <Grid x:Name="FocusPage" Margin="0,64,0,0" Panel.ZIndex="20" IsHitTestVisible="False">
+            <Grid x:Name="FocusPage" Panel.ZIndex="20" IsHitTestVisible="False">
                 <Grid.RenderTransform><TranslateTransform x:Name="FocusPageTransform" Y="1000" /></Grid.RenderTransform>
                 <local:FlightFocusOverlay x:Name="FlightOverlay" />
+                <local:MusicPlaybackOverlay x:Name="MusicOverlay" Visibility="Collapsed" />
             </Grid>
 
             <Grid x:Name="PassportPage" Margin="320,78,24,20">
@@ -520,7 +510,7 @@
                         <local:ContinuousBorder Surface="{DynamicResource PanelRaisedBrush}" Radius="13" Padding="16,12" Margin="0,23,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                <StackPanel><TextBlock Text="FOCUS TIME" Foreground="{DynamicResource MutedBrush}" FontSize="9" /><TextBlock Text="{Binding FocusMinutesLabel}" FontSize="14" Margin="0,5,0,0" /></StackPanel>
+                                <StackPanel><TextBlock Text="FOCUS TIME" Foreground="{DynamicResource MutedBrush}" FontSize="9" /><TextBlock Text="{Binding CurrentSession.FocusMinutes, StringFormat={}{0} min}" FontSize="14" Margin="0,5,0,0" /></StackPanel>
                                 <StackPanel Grid.Column="1"><TextBlock Text="DISTANCE" Foreground="{DynamicResource MutedBrush}" FontSize="9" /><TextBlock Text="{Binding CurrentDistanceLabel}" FontFamily="{StaticResource MonoFont}" FontSize="14" Margin="0,5,0,0" /></StackPanel>
                             </Grid>
                         </local:ContinuousBorder>
@@ -530,5 +520,18 @@
                 </local:ContinuousBorder>
             </Grid>
         </Grid>
-    </Border>
+        <Grid x:Name="ClockPanel" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType"
+              TextOptions.TextFormattingMode="Display" TextOptions.TextHintingMode="Fixed"
+              UseLayoutRounding="True" SnapsToDevicePixels="True" Margin="296,16,0,0" MouseLeftButtonDown="Header_MouseLeftButtonDown" Panel.ZIndex="1">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top">
+                <TextBlock x:Name="HeaderClockTime" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" TextOptions.TextHintingMode="Fixed" RenderOptions.ClearTypeHint="Enabled" FontFamily="{StaticResource RoundedFont}" Foreground="Black" HorizontalAlignment="Center" Padding="4" Margin="0,-4,0,-4">
+                    <Run Text="{Binding ClockTimeText, Mode=OneWay}" FontSize="32" FontWeight="Light" />
+                    <Run Text="{Binding ClockPeriodText, Mode=OneWay}" FontSize="24" FontWeight="Normal" />
+                </TextBlock>
+                <Grid Margin="0,2,0,0">
+                    <TextBlock x:Name="HeaderClockDate" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" TextOptions.TextHintingMode="Fixed" RenderOptions.ClearTypeHint="Enabled" Text="{Binding DateText}" FontFamily="{StaticResource ProFont}" Foreground="Black" FontSize="16" FontWeight="Normal" HorizontalAlignment="Center" Padding="4" Margin="0,-4,0,-4" />
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </Grid>
 </Window>

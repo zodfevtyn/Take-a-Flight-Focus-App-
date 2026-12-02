@@ -9,26 +9,25 @@ html, body, #map {
     -moz-osx-font-smoothing: grayscale;
 }
 
-#sidebar-glass {
+#sidebar-glass,
+#sidebar-toolbar-glass {
     position: absolute;
-    left: 8px;
-    top: 8px;
-    bottom: 8px;
-    width: 288px;
-    border-radius: 24px;
-    background: transparent;
-    border: none;
-    box-shadow: none;
+    left: 0;
+    top: 0;
     backdrop-filter: blur(28px) saturate(120%);
     -webkit-backdrop-filter: blur(28px) saturate(120%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity .12s ease;
+    will-change: transform, opacity;
     z-index: 1;
 }
 
-#sidebar-glass.visible {
-    opacity: 1;
+#sidebar-glass {
+    background: rgba(255, 255, 255, .60);
+}
+
+#sidebar-toolbar-glass {
+    border-radius: 999px;
 }
 
 #glass-overlays {
@@ -56,11 +55,7 @@ html, body, #map {
     transform: none;
 }
 
-.glass-island.sidebar-tools {
-    box-shadow: 0 6px 17px rgba(0, 0, 0, .25);
-}
-
-.glass-island.airport-picker {
+.glass-island.glass-panel {
     background: transparent;
     border: none;
     box-shadow: none;
@@ -93,6 +88,7 @@ html, body, #map {
     transform: translateX(-50%);
     padding: 4px 7px;
     border-radius: 6px;
+    corner-shape: squircle;
     background: var(--pin);
     color: white;
     font: 600 11px "Segoe UI", sans-serif;
@@ -119,6 +115,7 @@ html, body, #map {
     color: #6e828c;
     background: rgba(255, 255, 255, .68);
     border-radius: 8px;
+    corner-shape: squircle;
     padding: 3px 7px;
     font: 8px "Segoe UI", sans-serif;
     pointer-events: none;
@@ -131,6 +128,7 @@ html, body, #map {
 .maplibregl-popup.airport-popup .maplibregl-popup-content {
     padding: 4px 7px;
     border-radius: 7px;
+    corner-shape: squircle;
     color: #168c7c;
     font: 600 10px "SF Mono", Consolas, monospace;
     box-shadow: 0 4px 14px rgba(38, 62, 74, .16);

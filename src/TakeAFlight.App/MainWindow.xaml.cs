@@ -21,14 +21,24 @@ public partial class MainWindow : Window
     private readonly MainViewModel viewModel;
     private readonly DispatcherTimer glassTimer = new() { Interval = TimeSpan.FromMilliseconds(360) };
     private bool vectorMapHandoffComplete;
+    private bool flightMusicActive;
+    private bool clockUsesLightText;
+    private bool offlineSkyVisible;
+    private double pauseButtonTarget = 36;
     private WindowState restoreWindowState = WindowState.Normal;
     private Rect restoreWindowBounds;
-    private bool immersiveWindowActive;
-    private bool manualMaximized;
-    private Rect manualRestoreBounds;
+    private bool fullScreen;
+    private bool restoreTopmost;
+    private ResizeMode restoreResizeMode;
+    private Size restoreMinimumSize;
+    private double flightControlsLeft = 16;
     private AirportSelector? airportMenuTarget;
     private bool resizeUpdateQueued;
-    private bool? sidebarToolbarUsesGlass;
+    private const double SidebarTravel = 320;
+    private const double ToolbarCollapsedLeft = 96;
+    private static readonly Brush SidebarTint = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255));
+    private SidebarGlassTransition sidebarTransition = new(1, 1, 0, 0, SidebarTravel);
+    private bool renderingSidebar;
 #if DEBUG
     private static readonly bool captureDebugVisuals = Environment.GetEnvironmentVariable("TAKEAFLIGHT_CAPTURE_DEBUG_VISUALS") == "1";
 #endif
@@ -36,6 +46,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        FlightOverlay.RenderTransform = flightCardTransform;
+        MusicOverlay.RenderTransform = musicCardTransform;
         viewModel = new MainViewModel();
         viewModel.IsSidebarCollapsed = false;
         viewModel.IsMapImmersive = false;
@@ -51,6 +63,8 @@ public partial class MainWindow : Window
         viewModel.RecentRoutes.CollectionChanged += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AdjustHomeCardViewport));
         VectorMap.MapReady += PresentVectorMapAsync;
+        VectorMap.EscapePressed += HandleEscape;
+        VectorMap.ClockBackdropUpdated += UpdateClockBackdrop;
         VectorMap.MapFailed += _ =>
         {
             Globe.ActivateFallback();
@@ -63,12 +77,18 @@ public partial class MainWindow : Window
             if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
                 SidebarResultsPage.ResetPosition();
         };
+        TrafficLights.SizeChanged += (_, _) => PositionFlightControls();
+        FlightHeaderControls.LayoutUpdated += (_, _) =>
+        {
+            if (FlightHeaderControls.IsVisible && UseMapGlass())
+                UpdateGlassIslands();
+        };
         SidebarPageHost.SizeChanged += (_, _) => UpdateSidebarClip();
         SidebarToolbar.SizeChanged += (_, e) =>
         {
             if (e.WidthChanged && e.NewSize.Width > 0)
             {
-                PositionSidebarToolbar();
+                ApplySidebarFrame(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 ScheduleGlassUpdate();
             }
         };
@@ -76,6 +96,7 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(MainViewModel.Page))
             {
+                flightMusicActive = false;
                 CloseAirportMenu();
                 UpdateChromeVisibility();
                 AnimatePage();
@@ -84,7 +105,6 @@ public partial class MainWindow : Window
                 UpdateChromeVisibility();
             if (e.PropertyName == nameof(MainViewModel.IsMapImmersive))
             {
-                ApplyImmersiveWindow(viewModel.IsMapImmersive);
                 UpdateChromeVisibility();
             }
             if (e.PropertyName == nameof(MainViewModel.SidebarView))
@@ -92,10 +112,16 @@ public partial class MainWindow : Window
                 CloseAirportMenu();
                 AnimateSidebarPage();
             }
-            if (e.PropertyName is nameof(MainViewModel.SearchMessage) or nameof(MainViewModel.HasSearchError))
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AdjustHomeCardViewport));
             if (e.PropertyName == nameof(MainViewModel.Palette))
+            {
                 ApplyTheme();
+                RefreshFlightSky();
+            }
+            if (e.PropertyName is nameof(MainViewModel.PauseCounter) or nameof(MainViewModel.IsPaused)
+                or nameof(MainViewModel.FollowAircraft) or nameof(MainViewModel.FollowLocalTime))
+                RefreshFlightButtons();
+            if (e.PropertyName is nameof(MainViewModel.FlightSun) or nameof(MainViewModel.FollowLocalTime))
+                RefreshFlightSky();
 #if DEBUG
             if (captureDebugVisuals && e.PropertyName == nameof(MainViewModel.ShowArrival) && viewModel.ShowArrival)
                 Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => CaptureDebugVisual("arrival")));
@@ -104,6 +130,8 @@ public partial class MainWindow : Window
 #endif
             if (e.PropertyName is nameof(MainViewModel.ShowArrival) or nameof(MainViewModel.ShowSettings))
                 UpdateChromeVisibility();
+            if (e.PropertyName == nameof(MainViewModel.ReducedMotion))
+                UpdateMusicCards();
         };
         glassTimer.Tick += (_, _) =>
         {
@@ -205,79 +233,59 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private void ApplyImmersiveWindow(bool immersive)
+    private void SetFullScreen(bool enabled)
     {
-        if (immersive && !immersiveWindowActive)
+        if (enabled == fullScreen)
+            return;
+        if (enabled)
         {
-            immersiveWindowActive = true;
+            var handle = new WindowInteropHelper(this).Handle;
+            var monitor = MonitorFromWindow(handle, 2);
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
+                return;
+
             restoreWindowState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
             restoreWindowBounds = WindowState == WindowState.Normal
-                ? new Rect(Left, Top, ActualWidth, ActualHeight)
-                : RestoreBounds;
+                ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+            restoreTopmost = Topmost;
+            restoreResizeMode = ResizeMode;
+            restoreMinimumSize = new Size(MinWidth, MinHeight);
+            fullScreen = true;
+            WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.NoResize;
+            MinWidth = MinHeight = 0;
             Topmost = true;
-            WindowState = WindowState.Normal;
-            ApplyMonitorBounds();
+            SetWindowPos(handle, IntPtr.Zero, info.Monitor.Left, info.Monitor.Top,
+                info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top, 0x0014);
         }
-        else if (!immersive && immersiveWindowActive)
+        else
         {
-            immersiveWindowActive = false;
-            Topmost = false;
-            WindowState = WindowState.Normal;
+            fullScreen = false;
+            ResizeMode = restoreResizeMode;
+            MinWidth = restoreMinimumSize.Width;
+            MinHeight = restoreMinimumSize.Height;
+            Topmost = restoreTopmost;
             Left = restoreWindowBounds.Left;
             Top = restoreWindowBounds.Top;
             Width = restoreWindowBounds.Width;
             Height = restoreWindowBounds.Height;
-            if (restoreWindowState == WindowState.Maximized)
-                WindowState = WindowState.Maximized;
+            WindowState = restoreWindowState;
         }
+        MaximizeTraffic.Content = fullScreen ? IconGlyphs.Restore : IconGlyphs.Maximize;
+        UpdateChromeVisibility();
     }
 
-    private void ApplyMonitorBounds()
-    {
-        var monitor = MonitorFromWindow(new WindowInteropHelper(this).Handle, 2);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info))
-            return;
-        var dpi = VisualTreeHelper.GetDpi(this);
-        Left = info.Monitor.Left / dpi.DpiScaleX;
-        Top = info.Monitor.Top / dpi.DpiScaleY;
-        Width = (info.Monitor.Right - info.Monitor.Left) / dpi.DpiScaleX;
-        Height = (info.Monitor.Bottom - info.Monitor.Top) / dpi.DpiScaleY;
-    }
-
-    private void ToggleMaximize()
-    {
-        if (manualMaximized)
-        {
-            manualMaximized = false;
-            WindowState = WindowState.Normal;
-            Left = manualRestoreBounds.Left;
-            Top = manualRestoreBounds.Top;
-            Width = manualRestoreBounds.Width;
-            Height = manualRestoreBounds.Height;
-            MaximizeTraffic.Content = IconGlyphs.Maximize;
-            return;
-        }
-        var monitor = MonitorFromWindow(new WindowInteropHelper(this).Handle, 2);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info))
-            return;
-        manualRestoreBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
-        var dpi = VisualTreeHelper.GetDpi(this);
-        WindowState = WindowState.Normal;
-        Left = info.Work.Left / dpi.DpiScaleX;
-        Top = info.Work.Top / dpi.DpiScaleY;
-        Width = (info.Work.Right - info.Work.Left) / dpi.DpiScaleX;
-        Height = (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY;
-        manualMaximized = true;
-        MaximizeTraffic.Content = IconGlyphs.Restore;
-    }
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     private void UpdateSidebarClip()
     {
         if (SidebarPageHost is null || SidebarPageHost.ActualWidth < 1 || SidebarPageHost.ActualHeight < 1)
             return;
-        var clip = new RectangleGeometry(new Rect(0, 0, SidebarPageHost.ActualWidth, SidebarPageHost.ActualHeight), 24, 24);
+        var clip = Rendering.ContinuousGeometry.Create(Sidebar.ActualWidth, Sidebar.ActualHeight, 24).Clone();
+        var inset = SidebarSurface.BorderThickness;
+        clip.Transform = new TranslateTransform(-inset.Left, -inset.Top);
         clip.Freeze();
         SidebarPageHost.Clip = clip;
     }
@@ -294,6 +302,193 @@ public partial class MainWindow : Window
         SetBrush("AccentBrush", palette.Accent);
         SetBrush("GoldBrush", palette.Gold);
         SetBrush("HoverBrush", palette.Raised);
+    }
+
+    private void EndFlight_Click(object sender, RoutedEventArgs e)
+    {
+        if (viewModel.Page != AppPage.Focus || viewModel.ShowArrival)
+            return;
+        if (viewModel.ActiveFlightElapsed >= TimeSpan.FromMinutes(1) &&
+            MessageBox.Show(this, "End this flight and discard the current focus session?", "End flight",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        if (!viewModel.ShowArrival)
+            viewModel.EndCommand.Execute(null);
+    }
+
+    private void Music_Click(object sender, RoutedEventArgs e)
+    {
+        flightMusicActive = !flightMusicActive;
+        RefreshFlightButtons();
+        UpdateMusicCards(animate: true);
+    }
+
+    private void RefreshFlightButtons()
+    {
+        var animate = IsLoaded && !viewModel.ReducedMotion;
+        SetFlightGlyph(EndFocusButton, "􀅾", "×", Colors.Red, 20, animate);
+        SetFlightGlyph(PauseGlyph, viewModel.IsPaused ? "􀊄" : "􀊆", viewModel.IsPaused ? "▶" : "Ⅱ",
+            Colors.Black, 16, animate);
+        SetFlightGlyph(FlightMoreButton, "􀍠", "⋯", Colors.Black, 16, animate);
+        SetFlightGlyph(FollowModeButton, viewModel.FollowAircraft ? "􀋘" : "􂤜", viewModel.FollowAircraft ? "➤" : "◎",
+            viewModel.FollowAircraft ? Color.FromRgb(0, 85, 255) : Colors.Black, 16, animate);
+        SetFlightGlyph(MusicButton, "􀑪", "♫", flightMusicActive ? Colors.Red : Colors.Black, 16, animate);
+        SetFlightGlyph(TimeThemeButton, viewModel.FollowLocalTime ? "􂱢" : "􀻞", viewModel.FollowLocalTime ? "☀" : "☼",
+            viewModel.FollowLocalTime ? Color.FromRgb(255, 136, 0) : Colors.Black, 16, animate);
+
+        var counter = viewModel.PauseCounter;
+        if (PauseCounter.Text != counter)
+            PauseCounter.Text = counter;
+        PauseCounter.Visibility = counter.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        PauseCounter.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var width = counter.Length == 0 ? 36 : Math.Ceiling(16 + PauseCounter.DesiredSize.Width + 18);
+        if (width == pauseButtonTarget)
+            return;
+        pauseButtonTarget = width;
+        var previousWidth = PauseFocusButton.ActualWidth;
+        PauseFocusButton.BeginAnimation(WidthProperty, null);
+        PauseFocusButton.Width = width;
+        if (animate && previousWidth > 0)
+            PauseFocusButton.BeginAnimation(WidthProperty, new DoubleAnimation(previousWidth, width, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            });
+    }
+
+    private static readonly FontFamily FlightSymbolFont = new("SF Pro Text");
+    private static readonly FontFamily FlightFallbackFont = new("Segoe UI Symbol");
+    internal static bool HasFlightGlyph(string glyph) =>
+        new Typeface(FlightSymbolFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal)
+            .TryGetGlyphTypeface(out var face) && face.CharacterToGlyphMap.ContainsKey(char.ConvertToUtf32(glyph, 0));
+
+    private static void SetFlightGlyph(ContentControl button, string glyph, string fallback, Color color, double size, bool animate)
+    {
+        button.Tag = glyph;
+        if (button.Content is TextBlock current && current.Tag as string == glyph &&
+            current.Foreground is SolidColorBrush previous)
+        {
+            if (current.Opacity < 1 && current.Effect is not null)
+            {
+                current.BeginAnimation(OpacityProperty, null);
+                current.Opacity = 1;
+                current.Effect = null;
+                current.RenderTransform = Transform.Identity;
+            }
+            if (previous.Color != color)
+            {
+                var from = previous.Color;
+                previous.BeginAnimation(SolidColorBrush.ColorProperty, null);
+                previous.Color = color;
+                if (animate)
+                    previous.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(from, color, TimeSpan.FromMilliseconds(180)) { FillBehavior = FillBehavior.Stop });
+            }
+            return;
+        }
+
+        var available = HasFlightGlyph(glyph);
+        var symbol = new TextBlock
+        {
+            Tag = glyph, Text = available ? glyph : fallback,
+            FontFamily = available ? FlightSymbolFont : FlightFallbackFont,
+            FontSize = size, Foreground = new SolidColorBrush(color),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            RenderTransformOrigin = new Point(0.5, 0.5)
+        };
+        if (!animate || button.Content is not TextBlock outgoing)
+        {
+            button.Content = symbol;
+            return;
+        }
+
+        var rotationOut = new ScaleTransform(1, 1);
+        var blurOut = new System.Windows.Media.Effects.BlurEffect { Radius = 0 };
+        outgoing.RenderTransform = rotationOut;
+        outgoing.Effect = blurOut;
+        var outTime = TimeSpan.FromMilliseconds(85);
+        outgoing.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, outTime));
+        blurOut.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, new DoubleAnimation(0, 4, outTime));
+        var flip = new DoubleAnimation(1, 0, outTime);
+        flip.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(button.Content, outgoing) || !Equals(button.Tag, glyph))
+                return;
+            button.Content = symbol;
+            var duration = TimeSpan.FromMilliseconds(155);
+            var transform = new ScaleTransform(1, 0);
+            var blur = new System.Windows.Media.Effects.BlurEffect { Radius = 4 };
+            symbol.RenderTransform = transform;
+            symbol.Effect = blur;
+            var reveal = new DoubleAnimation(0, 1, duration);
+            reveal.Completed += (_, _) => symbol.Effect = null;
+            symbol.BeginAnimation(OpacityProperty, reveal);
+            transform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0, 1, duration));
+            blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, new DoubleAnimation(4, 0, duration));
+        };
+        rotationOut.BeginAnimation(ScaleTransform.ScaleYProperty, flip);
+    }
+
+    private void RefreshFlightSky()
+    {
+        var hasOnlineMap = VectorMap.IsVisible && VectorMap.IsMapReady && vectorMapHandoffComplete;
+        if (!viewModel.FollowLocalTime)
+            SetClockInk(false);
+        else if (!hasOnlineMap)
+            UpdateClockBackdrop(viewModel.FlightSun.Elevation < -14 ? (byte)78 : (byte)172);
+        if (!viewModel.FollowLocalTime || hasOnlineMap || viewModel.FlightSun.Elevation >= -0.83)
+        {
+            SetOfflineSkyVisible(false, hasOnlineMap);
+            return;
+        }
+        var sun = viewModel.FlightSun;
+        var azimuth = sun.Azimuth * Math.PI / 180;
+        var x = Math.Sin(azimuth) * 0.5;
+        var y = -Math.Cos(azimuth) * 0.5;
+        var sky = new LinearGradientBrush
+        {
+            StartPoint = new Point(0.5 + x, 0.5 + y),
+            EndPoint = new Point(0.5 - x, 0.5 - y)
+        };
+        var baseColor = (Color)ColorConverter.ConvertFromString(viewModel.Palette.Background)!;
+        var lightColor = (Color)ColorConverter.ConvertFromString(viewModel.Palette.MapLand)!;
+        var strength = Math.Clamp((-0.83 - sun.Elevation) / 7, 0, 1);
+        sky.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(155 * strength), lightColor.R, lightColor.G, lightColor.B), 0));
+        sky.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(35 * strength), baseColor.R, baseColor.G, baseColor.B), 0.52));
+        sky.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(105 * strength), baseColor.R, baseColor.G, baseColor.B), 1));
+        sky.Freeze();
+        FlightSky.Fill = sky;
+        SetOfflineSkyVisible(true, false);
+    }
+
+    private void SetOfflineSkyVisible(bool visible, bool immediate)
+    {
+        if (offlineSkyVisible == visible)
+            return;
+        offlineSkyVisible = visible;
+        var from = FlightSky.Opacity;
+        var to = visible ? 1d : 0d;
+        FlightSky.BeginAnimation(OpacityProperty, null);
+        FlightSky.Opacity = to;
+        if (!immediate && !viewModel.ReducedMotion)
+            FlightSky.BeginAnimation(OpacityProperty, new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(420))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+                FillBehavior = FillBehavior.Stop
+            });
+    }
+
+    private void UpdateClockBackdrop(byte luma)
+    {
+        if (viewModel.FollowLocalTime)
+            SetClockInk(clockUsesLightText ? luma < 126 : luma <= 104);
+    }
+
+    private void SetClockInk(bool useLightText)
+    {
+        if (clockUsesLightText == useLightText)
+            return;
+        clockUsesLightText = useLightText;
+        HeaderClockTime.Foreground = HeaderClockDate.Foreground = useLightText ? Brushes.White : Brushes.Black;
     }
 
     private void SetBrush(string key, string color)
@@ -317,31 +512,35 @@ public partial class MainWindow : Window
         var usesMapGlass = UseMapGlass();
         if (!sidebarExpanded || viewModel.ShowSettings || viewModel.ShowArrival)
             CloseAirportMenu();
-        SidebarSurface.Background = Brushes.Transparent;
-        SidebarSurface.BorderBrush = new SolidColorBrush(Colors.White) { Opacity = 0.20 };
+        SidebarSurface.Surface = Brushes.Transparent;
+        SidebarSurface.Outline = new SolidColorBrush(Colors.White) { Opacity = 0.20 };
         ConfigureGlassButtons(usesMapGlass);
         ScheduleGlassUpdate();
         PassportPage.Visibility = immersive || viewModel.Page != AppPage.Passport ? Visibility.Collapsed : Visibility.Visible;
-        HeaderActions.Visibility = !focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
-        HeaderActions.IsHitTestVisible = !focus && !immersive;
+        HeaderActions.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
+        PassportTopButton.Visibility = focus ? Visibility.Collapsed : Visibility.Visible;
+        FollowModeButton.Visibility = MusicButton.Visibility = focus ? Visibility.Visible : Visibility.Collapsed;
         FlightHeaderControls.Visibility = focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
         FlightHeaderControls.IsHitTestVisible = focus && !immersive;
         SidebarToolbar.Visibility = !focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
         UpdateSidebarBackButton();
-        TrafficLights.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
+        TrafficLights.Visibility = immersive || (focus && fullScreen) ? Visibility.Collapsed : Visibility.Visible;
+        ClockPanel.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
         ImmersiveExitButton.Visibility = immersive ? Visibility.Visible : Visibility.Collapsed;
         RenderStatsOverlay.Visibility = immersive ? Visibility.Collapsed : Visibility.Visible;
         DataSourceLabel.Visibility = immersive || focus ? Visibility.Collapsed : Visibility.Visible;
-        FocusPage.IsHitTestVisible = focus;
+        FocusPage.IsHitTestVisible = focus && !immersive && !viewModel.ShowArrival && !viewModel.ShowSettings;
+        FlightOverlay.Visibility = focus && !immersive ? Visibility.Visible : Visibility.Collapsed;
+        UpdateMusicCards();
+        RefreshFlightButtons();
+        RefreshFlightSky();
         ClockPanel.Margin = new Thickness(sidebarExpanded ? 296 : 0, 16, 0, 0);
-        AnimateTranslate(HeaderActionsTransform, focus || immersive ? 220 : 0, 0);
-        AnimateTranslate(FlightHeaderControlsTransform, focus && !immersive ? 0 : 220, 0);
         AnimateTranslate(FocusPageTransform, 0, focus ? 0 : 1000);
         var maximizePad = WindowState == WindowState.Maximized ? 8.0 : 0.0;
         Sidebar.Margin = new Thickness(8 + maximizePad, 8 + maximizePad, 8, 8);
         SidebarBackButton.Margin = new Thickness(96 + maximizePad, 16, 0, 0);
-        PositionSidebarToolbar();
-        AnimateTranslate(TrafficLightsTransform, 28 + maximizePad, 28 + maximizePad);
+        AnimateTranslate(TrafficLightsTransform, focus ? 26 : 28 + maximizePad, focus ? 28 : 28 + maximizePad);
+        PositionFlightControls();
         AnimateSidebar();
         VectorMap.Visibility = mapVisible ? Visibility.Visible : Visibility.Collapsed;
         Globe.Visibility = !mapVisible || !VectorMap.IsMapReady || !vectorMapHandoffComplete ? Visibility.Visible : Visibility.Collapsed;
@@ -366,8 +565,10 @@ public partial class MainWindow : Window
         SetGlassButton(TimeThemeButton, enabled);
         SetGlassButton(ImmersiveMapButton, enabled);
         SetGlassButton(FollowModeButton, enabled);
-        SetGlassButton(PauseFocusButton, enabled);
+        SetGlassButton(MusicButton, enabled);
         SetGlassButton(EndFocusButton, enabled);
+        SetGlassButton(PauseFocusButton, enabled);
+        SetGlassButton(FlightMoreButton, enabled);
     }
 
     private static void SetGlassButton(Button button, bool enabled)
@@ -414,9 +615,13 @@ public partial class MainWindow : Window
     private void UpdateGlassIslands()
     {
         var enabled = UseMapGlass();
-        var toolbarIsland = enabled && !viewModel.SidebarExpanded && viewModel.Page != AppPage.Focus;
-        SetSidebarToolbarGlass(toolbarIsland);
-        VectorMap.SidebarRect = SettledSidebarRect();
+        var sidebar = enabled ? SettledSidebarRect() : Rect.Empty;
+        SidebarBackdrop.Surface = sidebar.IsEmpty ? SidebarTint : Brushes.Transparent;
+        VectorMap.SidebarRect = sidebar;
+        VectorMap.SidebarTransition = sidebarTransition;
+        VectorMap.SidebarGlassToolbar = enabled && SidebarToolbar.IsVisible && SidebarToolbar.ActualWidth > 0
+            ? new SidebarGlassToolbar(ToolbarCollapsedLeft, ToolbarExpandedLeft, 16, SidebarToolbar.ActualWidth, SidebarToolbar.ActualHeight)
+            : null;
         if (!enabled || !VectorMap.IsMapReady || Root.ActualWidth <= 0)
         {
             VectorMap.GlassIslands = null;
@@ -427,10 +632,12 @@ public partial class MainWindow : Window
         AddGlassIsland(islands, TimeThemeButton, "theme");
         AddGlassIsland(islands, ImmersiveMapButton, "fullscreen");
         AddGlassIsland(islands, FollowModeButton, "follow");
-        AddGlassIsland(islands, PauseFocusButton, "pause");
+        AddGlassIsland(islands, MusicButton, "music");
         AddGlassIsland(islands, EndFocusButton, "end");
-        if (toolbarIsland)
-            AddGlassIsland(islands, SidebarToolbar, "sidebar-tools", 18);
+        AddGlassIsland(islands, PauseFocusButton, "pause");
+        AddGlassIsland(islands, FlightMoreButton, "flight-more");
+        AddGlassIsland(islands, FlightOverlay, "flight-panel", 24);
+        AddGlassIsland(islands, MusicOverlay, "music-panel", 24);
         if (airportMenuTarget is not null)
             AddGlassIsland(islands, AirportMenu, "airport-picker", 24);
         if (VectorMap.GlassIslands is not { } previous || !previous.SequenceEqual(islands))
@@ -441,27 +648,30 @@ public partial class MainWindow : Window
     {
         if (Sidebar.ActualWidth < 1 || Sidebar.ActualHeight < 1 || Root.ActualWidth < 1)
             return Rect.Empty;
-        var offsetX = Sidebar.RenderTransform is TranslateTransform translate ? translate.X : 0;
+        var offsetX = SidebarTransform.X;
         var position = Sidebar.TransformToAncestor(Root).Transform(new Point(0, 0));
         return new Rect(position.X - offsetX, position.Y, Sidebar.ActualWidth, Sidebar.ActualHeight);
     }
 
-    private void PositionSidebarToolbar()
+    private void PositionFlightControls()
     {
-        var width = SidebarToolbar.ActualWidth;
-        if (viewModel.SidebarExpanded && width <= 0)
+        if (viewModel.Page != AppPage.Focus)
             return;
-        AnimateTranslate(SidebarToolbarTransform, viewModel.SidebarExpanded ? 288 - width : 96, 16);
+        var width = TrafficLights.ActualWidth > 0 ? TrafficLights.ActualWidth : 52;
+        var left = fullScreen ? 16 : 26 + width + 16;
+        if (flightControlsLeft == left)
+            return;
+        flightControlsLeft = left;
+        if (viewModel.ReducedMotion)
+        {
+            FlightControlsTransform.BeginAnimation(TranslateTransform.XProperty, null);
+            FlightControlsTransform.X = left;
+        }
+        else
+            AnimateTranslate(FlightControlsTransform, left, 0);
     }
 
-    private void SetSidebarToolbarGlass(bool glass)
-    {
-        if (sidebarToolbarUsesGlass == glass)
-            return;
-        sidebarToolbarUsesGlass = glass;
-        SidebarToolbarSurface.Surface = glass ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
-        SidebarToolbarOutline.Outline = glass ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x33, 0x88, 0x88, 0x88));
-    }
+    private double ToolbarExpandedLeft => 288 - SidebarToolbar.ActualWidth;
 
     private void AddGlassIsland(List<GlassIsland> islands, FrameworkElement element, string key, double? radius = null)
     {
@@ -472,7 +682,8 @@ public partial class MainWindow : Window
             var position = element.TransformToAncestor(Root).Transform(new Point(0, 0));
             var cornerRadius = radius ?? Math.Min(element.ActualWidth, element.ActualHeight) / 2;
             islands.Add(new GlassIsland(key, Math.Round(position.X, 2), Math.Round(position.Y, 2),
-                Math.Round(element.ActualWidth, 2), Math.Round(element.ActualHeight, 2), Math.Round(cornerRadius, 2)));
+                Math.Round(element.ActualWidth, 2), Math.Round(element.ActualHeight, 2), Math.Round(cornerRadius, 2),
+                radius == 24 ? Rendering.ContinuousGeometry.ClipPath(element.ActualWidth, element.ActualHeight, 24) : null));
         }
         catch (InvalidOperationException)
         {
@@ -571,7 +782,8 @@ public partial class MainWindow : Window
         try
         {
             var viewport = SidebarHomeScroll.ActualHeight;
-            var formBottom = HomeFormPanel.TranslatePoint(new Point(0, HomeFormPanel.ActualHeight), SidebarHomeScroll).Y + SidebarHomeScroll.VerticalOffset;
+            var formBottom = SidebarHomeScroll.Padding.Top + HomeSidebarContent.Margin.Top +
+                HomeFocusTitle.ActualHeight + HomeFormPanel.Margin.Top + HomeFormPanel.ActualHeight;
             var titleHeight = RecentFlightsTitle.ActualHeight;
             var roomForCardsAndSpacer = viewport - formBottom - titleHeight - TitlePanelGap - HomeSidebarContent.Margin.Bottom;
             var contentHeight = HomeFlightsPanel.FittedHeight(roomForCardsAndSpacer - TitleMinGap, viewModel.RecentRoutes.Count);
@@ -607,10 +819,7 @@ public partial class MainWindow : Window
         if (page is null)
             return;
         if (ReferenceEquals(page, FocusPage))
-        {
-            AnimateSidebar();
             return;
-        }
         page.Opacity = 0;
         var translate = new TranslateTransform(12, 0);
         page.RenderTransform = translate;
@@ -621,7 +830,6 @@ public partial class MainWindow : Window
 #endif
         page.BeginAnimation(OpacityProperty, opacityAnimation);
         translate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        AnimateSidebar();
     }
 
     private void AnimateSidebarPage()
@@ -646,27 +854,52 @@ public partial class MainWindow : Window
     private void AnimateSidebar()
     {
         var expanded = viewModel.SidebarExpanded;
-        var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
-        if (Sidebar.RenderTransform is not TranslateTransform translate)
+        var target = expanded ? 1d : 0d;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (sidebarTransition.To != target || (viewModel.ReducedMotion && renderingSidebar))
         {
-            translate = new TranslateTransform();
-            Sidebar.RenderTransform = translate;
+            var from = sidebarTransition.ProgressAt(now);
+            sidebarTransition = new SidebarGlassTransition(from, target, now,
+                IsLoaded && !viewModel.ReducedMotion ? 320 : 0, SidebarTravel);
+            VectorMap.SidebarTransition = sidebarTransition;
         }
-        if (expanded)
-            Sidebar.Visibility = Visibility.Visible;
-        var opacity = new DoubleAnimation(Sidebar.Opacity, expanded ? 1d : 0d, TimeSpan.FromMilliseconds(240)) { EasingFunction = easing };
-        if (!expanded)
-        {
-            opacity.Completed += (_, _) =>
-            {
-                if (!viewModel.SidebarExpanded)
-                    Sidebar.Visibility = Visibility.Collapsed;
-            };
-        }
-        Sidebar.BeginAnimation(OpacityProperty, opacity);
-        translate.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(translate.X, expanded ? 0d : -320d, TimeSpan.FromMilliseconds(320)) { EasingFunction = easing });
         Sidebar.IsHitTestVisible = expanded;
+        ApplySidebarFrame(now);
+        if (!renderingSidebar && !sidebarTransition.IsFinished(now))
+        {
+            renderingSidebar = true;
+            CompositionTarget.Rendering += RenderSidebarTransition;
+        }
+    }
+
+    private void RenderSidebarTransition(object? sender, EventArgs e)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        ApplySidebarFrame(now);
+        if (sidebarTransition.IsFinished(now))
+        {
+            renderingSidebar = false;
+            CompositionTarget.Rendering -= RenderSidebarTransition;
+        }
+    }
+
+    private void ApplySidebarFrame(long now)
+    {
+        var progress = sidebarTransition.ProgressAt(now);
+        SidebarTransform.X = -SidebarTravel * (1 - progress);
+        Sidebar.Opacity = progress;
+        Sidebar.Visibility = progress > 0 || sidebarTransition.To > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SidebarToolbar.ActualWidth > 0)
+            SidebarToolbarTransform.X = ToolbarCollapsedLeft + (ToolbarExpandedLeft - ToolbarCollapsedLeft) * progress;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        CompositionTarget.Rendering -= RenderSidebarTransition;
+        StopMusicCardAnimation();
+        MusicOverlay.SetTracking(false, viewModel.ReducedMotion);
+        glassTimer.Stop();
+        base.OnClosed(e);
     }
 
     private void CaptureDebugVisual(string name)
@@ -710,7 +943,7 @@ public partial class MainWindow : Window
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-    private void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+    private void Maximize_Click(object sender, RoutedEventArgs e) => SetFullScreen(!fullScreen);
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
@@ -724,6 +957,18 @@ public partial class MainWindow : Window
     private void ApiKeyBox_PasswordChanged(object sender, RoutedEventArgs e)
         => viewModel.ApiKeyInput = ApiKeyBox.Password;
 
+    private void HandleEscape()
+    {
+        if (fullScreen)
+            SetFullScreen(false);
+        else if (viewModel.IsMapImmersive)
+            viewModel.IsMapImmersive = false;
+        else if (viewModel.ShowSettings)
+            viewModel.ShowSettings = false;
+        else if (viewModel.ShowArrival)
+            viewModel.ShowArrival = false;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control &&
@@ -735,12 +980,7 @@ public partial class MainWindow : Window
         }
         if (e.Key == Key.Escape)
         {
-            if (viewModel.IsMapImmersive)
-                viewModel.IsMapImmersive = false;
-            else if (viewModel.ShowSettings)
-                viewModel.ShowSettings = false;
-            else if (viewModel.ShowArrival)
-                viewModel.ShowArrival = false;
+            HandleEscape();
             e.Handled = true;
             return;
         }

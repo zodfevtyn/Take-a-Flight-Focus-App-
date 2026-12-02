@@ -33,6 +33,9 @@
   <ItemGroup>
     <Resource Include="Assets\world.geojson" />
     <EmbeddedResource Include="Assets\WorldData\world-airports.txt" />
+    <EmbeddedResource Include="Assets\WorldData\airport-time-zones.txt" />
+    <EmbeddedResource Include="Assets\WorldData\geographic-time-zones.txt" />
+    <Content Include="Assets\WorldData\tz-lookup-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Assets\WorldData\world-routes.txt" />
     <EmbeddedResource Include="Assets\WorldData\historical-flights.txt.gz" Condition="'$(IncludeLocalAssets)' != 'true'" />
     <EmbeddedResource Include="Assets\Airlines\available-logos.txt" Condition="'$(IncludeLocalAssets)' != 'true'" />

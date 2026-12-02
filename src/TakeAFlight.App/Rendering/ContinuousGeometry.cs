@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 
@@ -6,7 +8,9 @@ namespace TakeAFlight.App.Rendering;
 public static class ContinuousGeometry
 {
     private static readonly object Sync = new();
+    private static readonly (Point Start, Point Control1, Point Control2, Point End)[] CornerHalf = BuildCornerHalf();
     private static readonly Dictionary<(double Width, double Height, double Radius), Geometry> Cache = [];
+    private static readonly ConditionalWeakTable<Geometry, string> ClipPaths = new();
 
     public static void DrawInsideOutline(DrawingContext drawingContext, Geometry geometry, Brush brush, double thickness)
     {
@@ -40,9 +44,9 @@ public static class ContinuousGeometry
         var geometry = new StreamGeometry();
         using var context = geometry.Open();
         var half = Math.Min(width, height) * 0.5;
-        if (radius > 0.01 && radius >= half - 0.25)
+        if (radius > 0 && radius == half)
         {
-            if (Math.Abs(width - height) <= 1)
+            if (width == height)
             {
                 context.BeginFigure(new Point(half, 0), true, true);
                 context.ArcTo(new Point(width, half), new Size(half, half), 0, false, SweepDirection.Clockwise, true, true);
@@ -69,66 +73,90 @@ public static class ContinuousGeometry
         }
         else
         {
-            const int segments = 8;
-            const double exponent = 4;
-            var u = new double[segments + 1];
-            var v = new double[segments + 1];
-            for (var i = 0; i <= segments; i++)
-            {
-                var phi = Math.PI * 0.5 * i / segments;
-                u[i] = 1 - Math.Pow(Math.Max(0, Math.Cos(phi)), 2 / exponent);
-                v[i] = 1 - Math.Pow(Math.Max(0, Math.Sin(phi)), 2 / exponent);
-            }
-
-            context.BeginFigure(new Point(radius, 0), true, true);
-            context.LineTo(new Point(width - radius, 0), true, true);
-            AddCorner(context, width, height, radius, 0, u, v, segments);
-            context.LineTo(new Point(width, height - radius), true, true);
-            AddCorner(context, width, height, radius, 1, u, v, segments);
-            context.LineTo(new Point(radius, height), true, true);
-            AddCorner(context, width, height, radius, 2, u, v, segments);
-            context.LineTo(new Point(0, radius), true, true);
-            AddCorner(context, width, height, radius, 3, u, v, segments);
+            context.BeginFigure(new Point(Reach(width, height, radius), 0), true, true);
+            for (var corner = 0; corner < 4; corner++)
+                AddCorner(context, width, height, radius, corner);
         }
         context.Close();
         return geometry;
     }
 
-    private static void AddCorner(StreamGeometryContext context, double width, double height, double radius,
-        int corner, double[] u, double[] v, int segments)
+    private static void AddCorner(StreamGeometryContext context, double width, double height, double radius, int corner)
     {
-        if (radius <= 0.01)
-            return;
-        var points = new Point[segments + 1];
-        for (var i = 0; i <= segments; i++)
+        Point Transform(double x, double y) => corner switch
         {
-            var cu = u[i] * radius;
-            var cv = v[i] * radius;
-            points[i] = corner switch
-            {
-                0 => new Point(width - cv, cu),
-                1 => new Point(width - cu, height - cv),
-                2 => new Point(cv, height - cu),
-                _ => new Point(cu, cv)
-            };
-        }
+            0 => new Point(width - x, y),
+            1 => new Point(width - y, height - x),
+            2 => new Point(x, height - y),
+            _ => new Point(y, x)
+        };
 
-        var startTangents = new[] { new Vector(1, 0), new Vector(0, 1), new Vector(-1, 0), new Vector(0, -1) };
-        var endTangents = new[] { new Vector(0, 1), new Vector(-1, 0), new Vector(0, -1), new Vector(1, 0) };
-        for (var i = 0; i < segments; i++)
+        var scale = Reach(width, height, radius);
+        Point At(Point point) => Transform(point.X * scale, point.Y * scale);
+        static Point Reflect(Point point) => new(point.Y, point.X);
+        context.LineTo(Transform(scale, 0), true, true);
+        if (scale <= 0)
+            return;
+        foreach (var part in CornerHalf)
+            context.BezierTo(At(part.Control1), At(part.Control2), At(part.End), true, true);
+        for (var i = CornerHalf.Length - 1; i >= 0; i--)
         {
-            var a = points[i];
-            var b = points[i + 1];
-            var ta = i == 0 ? startTangents[corner] : Unit(points[i + 1] - points[i - 1]);
-            var tb = i + 1 == segments ? endTangents[corner] : Unit(points[i + 2] - points[i]);
-            var handle = (b - a).Length * 0.42;
-            context.BezierTo(a + ta * handle, b - tb * handle, b, true, true);
+            var part = CornerHalf[i];
+            context.BezierTo(At(Reflect(part.Control2)), At(Reflect(part.Control1)), At(Reflect(part.Start)), true, true);
         }
     }
 
-    private static Vector Unit(Vector value)
+    private static double Reach(double width, double height, double nominalRadius)
     {
-        var length = value.Length;
-        return length < 1e-4 ? new Vector() : value / length;
+        // Keep the nominal radius at 45° and give curvature a longer transition along each edge.
+        var diagonal = CornerHalf[^1].End.X;
+        return Math.Min(Math.Min(width, height) / 2, nominalRadius * (1 - 1 / Math.Sqrt(2)) / diagonal);
+    }
+
+    public static string ClipPath(double width, double height, double radius) =>
+        ClipPaths.GetValue(Create(width, height, radius), static geometry =>
+        {
+            var path = PathGeometry.CreateFromGeometry(geometry).ToString(CultureInfo.InvariantCulture);
+            return (path.StartsWith("F0") || path.StartsWith("F1") ? path[2..] : path).TrimStart();
+        });
+
+    private static (Point Start, Point Control1, Point Control2, Point End)[] BuildCornerHalf()
+    {
+        // Progress is proportional to arc length. The tangent turns from 0 to 45°,
+        // with curvature rising monotonically and a stationary slope at the midpoint.
+        static Vector Tangent(double t)
+        {
+            var angle = Math.PI / 4 * (t - Math.Sin(Math.PI * t) / Math.PI);
+            return new Vector(-Math.Cos(angle), Math.Sin(angle));
+        }
+        const int segments = 8;
+        const int integrationSteps = 16;
+        var absolute = new Point[segments + 1];
+        for (var i = 1; i <= segments; i++)
+        {
+            var point = absolute[i - 1];
+            for (var j = 0; j < integrationSteps; j++)
+            {
+                const double dt = 1.0 / (segments * integrationSteps);
+                var start = ((i - 1) * integrationSteps + j) * dt;
+                point += (Tangent(start) + 4 * Tangent(start + dt / 2) + Tangent(start + dt)) * (dt / 6);
+            }
+            absolute[i] = point;
+        }
+        var reach = absolute[^1].Y - absolute[^1].X;
+        var result = new (Point, Point, Point, Point)[segments];
+        for (var i = 0; i < segments; i++)
+        {
+            var start = new Point(1 + absolute[i].X / reach, absolute[i].Y / reach);
+            var end = new Point(1 + absolute[i + 1].X / reach, absolute[i + 1].Y / reach);
+            if (i == segments - 1)
+                end.X = end.Y;
+            var handle = 1.0 / (3 * segments * reach);
+            var control2 = end - Tangent((double)(i + 1) / segments) * handle;
+            if (i == 0)
+                control2.Y = 0;
+            result[i] = (start, start + Tangent((double)i / segments) * handle, control2, end);
+        }
+        return result;
     }
 }

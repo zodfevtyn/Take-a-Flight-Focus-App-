@@ -6,29 +6,33 @@ TakeAFlight is a native Windows focus timer that turns a work session into a fli
 
 [简体中文](README.zh-CN.md) · [Map customization guide](docs/MAP_CUSTOMIZATION.md) · [Data and third-party notices](src/TakeAFlight.App/Assets/DATA_SOURCES.txt)
 
-![TakeAFlight home screen](docs/images/home.png)
+## Preview
+
+![Focus sidebar, stacked recent flights, and the map](docs/images/home.png)
+
+![Aircraft tracking with the flight timer and music controls](docs/images/in-flight.png)
 
 ## Highlights
 
 - **Native Windows experience** — Built with WPF on .NET 8, with rounded Windows 11 chrome, macOS-style window controls, smooth transitions, and a map-first layout.
 - **Stacked flight cards** — The recent-flight deck sits 16 px above the sidebar bottom and reveals more full cards as the window gets taller. Search results use the same scrolling interaction, with a separate flight selection and Start button.
-- **Immersive flight map** — A full-window MapLibre map with an animated globe-to-map introduction, weighted ambient routes, moving aircraft, and a SkiaSharp offline globe fallback.
+- **Immersive flight map** — A full-window MapLibre map with globe and aircraft-follow views. When zooming out, ambient flights thin out and new ones fill quieter areas. A SkiaSharp globe is available offline.
 - **Global location picker** — Browse countries, cities and airports, jump by letter, or search by name, IATA, ICAO, GPS or local code. The map previews both selections and draws a route after search.
 - **Direct-flight search** — Country and city selections resolve to airport pairs. Choose a flight from the bundled historical catalog or query AirLabs with your own key.
-- **Focus as flight** — A selected route becomes a boarding pass, a live flight progress view, and a passport record on arrival.
-- **Time-aware themes** — Daylight, golden hour, blue hour, and night palettes follow the flight's local time.
+- **Focus as flight** — The countdown and progress use the selected flight's duration. Pause and resume the session, see the local time change across time zones, and save completed flights to the passport.
+- **Daylight mode** — The map follows the simulated flight time and seasonal sun position, with a continuous twilight gradient and warm NASA VIIRS city lights that fade in on the night side.
+- **Music controls** — Open the music card during a flight to see artwork, track details, and playback progress or control the current Windows media session.
 - **Local airline identity** — The app bundles 173 airline icon or logo sets, with dark variants where provided and a code badge for other airlines.
 - **Performance visibility** — Separate WPF render-loop and WebView2 map FPS readings appear in the overlay with two graph lines and WPF frame time.
 - **Offline-friendly core** — Airports, direct routes, historical flights, airline icons, and the fallback globe are bundled. The online vector map needs internet access.
 
 ## How it works
 
-1. Pick a focus length and departure time.
-2. Choose an origin and destination as a country, city, or airport.
-3. Select **Search flights** to show available options for the direct airport pairs.
-4. Select a flight card and press **Start**, or double-click the card.
-5. Follow the aircraft along a great-circle route during the focus session.
-6. When the session ends, the ticket and distance are saved to the local passport.
+1. Choose an origin and destination as a country, city, or airport.
+2. Select **Search flights** to show available options for the direct airport pairs.
+3. Select a flight card and press **Start**, or double-click the card.
+4. Follow the aircraft along a great-circle route. The timer uses the selected flight's recorded or estimated duration.
+5. When the session ends, the ticket and distance are saved to the local passport.
 
 Offline results use historical times where available, with demo schedules or estimates as fallbacks. The catalog is for focus sessions and cannot confirm current service.
 
@@ -41,7 +45,9 @@ Offline results use historical times where available, with demo schedules or est
 | WebView2 | Microsoft.Web.WebView2 1.0.4370.26 |
 | Offline globe | SkiaSharp 2.88.9 and SkiaSharp.Views.WPF 2.88.9 |
 | Map tiles | OpenFreeMap vector tiles based on OpenStreetMap |
+| Night lights | NASA EOSDIS GIBS VIIRS imagery, rendered with WebGL |
 | Projection | Globe / Mercator interpolation with great-circle routes |
+| Music controls | Windows Global System Media Transport Controls |
 | Local data | Embedded text, compressed flight snapshot and bundled JSON |
 | Optional live data | AirLabs Schedules API with a user-supplied key |
 | Secret storage | Windows DPAPI through `ProtectedData` |
@@ -54,7 +60,7 @@ No proprietary SF font files are bundled.
 
 ### Requirements
 
-- Windows 10 or Windows 11, x64
+- Windows 10 or Windows 11, x64. Music controls require Windows 10 version 1809 or later and a player that exposes a Windows media session.
 - .NET 8 SDK for source builds
 - Microsoft Edge WebView2 Runtime for the online vector map
 - A hardware-accelerated GPU is recommended
@@ -103,6 +109,8 @@ The output is written to the ignored `artifacts/` directory.
 | [OpenFlights](https://openflights.org/data.html) | Static direct-route graph and airport lookup | Open Database License, ODbL |
 | [OpenFreeMap](https://openfreemap.org/) | Online vector map tiles | Free tile service; map data © OpenStreetMap contributors, ODbL |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Base map data | ODbL 1.0 |
+| [NASA EOSDIS GIBS](https://worldview.earthdata.nasa.gov/?l=VIIRS_Night_Lights) | Online night-light imagery from the 2016 VIIRS composite | NASA EOSDIS GIBS / VIIRS Suomi NPP attribution |
+| [PhotoStructure tz-lookup](https://github.com/photostructure/tz-lookup) | Geographic time-zone lookup along the route | CC0, with the license bundled beside the generated lookup |
 | [MapLibre GL JS](https://maplibre.org/) | Vector map rendering | BSD-3-Clause |
 | [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) | Globe geometry and country highlights | Public domain |
 | Hong Kong International Airport, U.S. BTS and Brazil ANAC | Historical offline flight options | Source attribution and snapshot dates in [DATA_SOURCES.txt](src/TakeAFlight.App/Assets/DATA_SOURCES.txt) |
@@ -132,12 +140,14 @@ TakeAFlight/
 │     ├─ Assets/
 │     │  ├─ Airlines/       Local PNG airline icons and notices
 │     │  ├─ Map/            MapLibre HTML, CSS, JS, and licenses
-│     │  └─ WorldData/      Airports, routes, country boundaries and historical flights
+│     │  └─ WorldData/      Airports, routes, boundaries, historical flights and time zones
 │     ├─ Models/            Flight, location, and route models
 │     ├─ Services/          Search, catalogs, data access, and APIs
 │     ├─ Rendering/         SkiaSharp globe and geometry
 │     ├─ ViewModels/        Focus and flight state
 │     ├─ MainWindow.xaml    Main WPF interface
+│     ├─ FlightFocusOverlay In-flight timer and route progress
+│     ├─ MusicPlaybackOverlay Artwork, track details and media controls
 │     ├─ AirportPicker      Country, city and airport selection
 │     ├─ FlightSearchResults  Flight selection and Start
 │     ├─ FlightTicketCard   Boarding-pass style flight card
@@ -147,26 +157,27 @@ TakeAFlight/
 ├─ tools/                   Data and airline icon generation scripts
 └─ docs/
    ├─ MAP_CUSTOMIZATION.md
-   └─ images/home.png
+   └─ images/              Home and in-flight previews
 ```
 
 ## Customization
 
 - Map colors, layers, labels, projection behavior, and performance settings are documented in [MAP_CUSTOMIZATION.md](docs/MAP_CUSTOMIZATION.md).
 - Theme palettes live in `src/TakeAFlight.App/Services/TimeTheme.cs`.
-- Ambient route selection and map animation live in `src/TakeAFlight.App/Assets/Map/app.js`.
+- Ambient route selection and map animation live in `src/TakeAFlight.App/Assets/Map/app.js`. Daylight and night-light rendering live in `src/TakeAFlight.App/Assets/Map/solar-lighting.js`.
 - Global airport and route data can be regenerated with `tools/build_world_data.py`.
 - Airline PNG assets can be regenerated with `tools/build_airline_icons.mjs` and their colors with `tools/build_airline_colors.py`.
 - The historical catalog can be regenerated from staged source data with `tools/build_flight_snapshot.py`.
 
-Git ignores the raw downloads and local-only assets under `data/`. The repository includes the generated assets required for a normal build.
+The repository includes the generated assets required for a normal build, including the airport and geographic time-zone lookups. Git ignores raw downloads, vendor working files, and optional local overrides. `tools/build-app.ps1 -IncludeLocalAssets` uses the historical catalog and airline artwork overrides already present in `data/local/`.
 
 ## Privacy and offline behavior
 
 - Focus history, recent routes, and settings are stored under `%LOCALAPPDATA%\TakeAFlight`.
 - The optional AirLabs key is encrypted with Windows DPAPI for the current Windows user.
 - Airline icons and global route data are loaded locally; the application does not call an icon CDN at runtime.
-- The online map contacts OpenFreeMap. Without internet, the bundled globe remains available.
+- The online map contacts OpenFreeMap and requests NASA GIBS tiles for city lights when Daylight mode is enabled. Without internet, the bundled globe remains available.
+- The music card reads playback information through Windows and sends playback commands to the current player.
 - No account or cloud sync is required.
 
 ## Known limitations

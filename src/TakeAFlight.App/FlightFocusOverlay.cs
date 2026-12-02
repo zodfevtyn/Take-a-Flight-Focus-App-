@@ -1,158 +1,175 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using TakeAFlight.App.Models;
-using TakeAFlight.App.Rendering;
-using TakeAFlight.App.Services;
 using TakeAFlight.App.ViewModels;
 
 namespace TakeAFlight.App;
 
-public sealed class FlightFocusOverlay : Canvas
+public sealed partial class FlightFocusOverlay : UserControl
 {
-    private static readonly FontFamily ProFamily = new("SF Pro Display, SF Pro Text, Segoe UI Variable, Segoe UI");
-    private static readonly FontFamily MonoFamily = new("SF Mono, Consolas");
-    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
-    private static readonly Dictionary<string, Brush> BrushCache = [];
-    private MainViewModel? viewModel;
+    private MainViewModel? model;
+    private int shownMinutes = -1;
+    private FlightOption? lastFlight;
+    private double clockLeft;
+    private double catchUpLeft;
+    private double zoneWidth;
+    private readonly TranslateTransform planeCutoutOffset = new();
+    private static readonly Size Unconstrained = new(double.PositiveInfinity, double.PositiveInfinity);
 
     public FlightFocusOverlay()
     {
-        Background = Brushes.Transparent;
-        IsHitTestVisible = true;
-        DataContextChanged += (_, _) => BindViewModel();
-    }
-
-    protected override void OnRender(DrawingContext drawingContext)
-    {
-        base.OnRender(drawingContext);
-        if (DataContext is not MainViewModel model || ActualWidth <= 0 || ActualHeight <= 0)
-            return;
-
-        viewModel = model;
-        var palette = model.Palette;
-        var cardWidth = Math.Min(720, ActualWidth - 48);
-        var cardHeight = 174d;
-        var left = (ActualWidth - cardWidth) / 2;
-        var top = ActualHeight - cardHeight - 24;
-        var card = new Rect(left, top, cardWidth, cardHeight);
-        var radius = Math.Min(28, cardHeight / 2);
-        var geometry = ContinuousGeometry.Create(card.Width, card.Height, radius).Clone();
-        geometry.Transform = new TranslateTransform(card.X, card.Y);
-        geometry.Freeze();
-        var shadowColor = palette.IsDark ? "#08050E" : "#40535C";
-        drawingContext.DrawGeometry(Brush(shadowColor, 13), null, OffsetGeometry(card, 0, 8, radius));
-        drawingContext.DrawGeometry(Brush(shadowColor, 20), null, OffsetGeometry(card, 0, 3, radius));
-        drawingContext.DrawGeometry(Brush(palette.Panel), null, geometry);
-        ContinuousGeometry.DrawInsideOutline(drawingContext, geometry, Brush(palette.Border), 1);
-
-        if (cardWidth < 560)
-            return;
-
-        var flight = model.SelectedFlight;
-        if (flight is null)
-            return;
-
-        var accent = Brush(palette.Accent);
-        var text = Brush(palette.Text);
-        var muted = Brush(palette.Muted);
-        var gold = Brush(palette.Gold);
-        var progress = Math.Clamp(model.Progress, 0, 1);
-
-        DrawText(drawingContext, IconGlyphs.Airplane, left + 22, top + 19, 19, accent, false, FontWeights.Normal);
-        var aircraft = flight.AircraftDisplayName;
-        var flightLabel = aircraft.Length == 0 ? flight.FlightNumber : $"{aircraft} · {flight.FlightNumber}";
-        DrawText(drawingContext, flightLabel, left + 49, top + 22, 14, text);
-        DrawText(drawingContext, model.RemainingLabel, left + cardWidth / 2, top + 16, 39, text, true, FontWeights.Light, TextAlignment.Center);
-        DrawText(drawingContext, $"{model.FocusMinutes} min focus", left + cardWidth / 2, top + 62, 10, muted, false, FontWeights.Normal, TextAlignment.Center);
-        DrawText(drawingContext, RouteDistance.Format(model.CurrentSession?.DistanceKm ?? flight.DistanceKm), left + cardWidth - 22, top + 21, 20, text, true, FontWeights.Normal, TextAlignment.Right);
-        DrawText(drawingContext, $"{palette.Phase} · {model.FlightLocalTimeLabel}", left + cardWidth - 22, top + 52, 10, accent, false, FontWeights.Normal, TextAlignment.Right);
-
-        DrawText(drawingContext, flight.Route.Origin, left + 22, top + 82, 23, accent, true, FontWeights.SemiBold);
-        DrawText(drawingContext, model.OriginCity, left + 22, top + 111, 10, muted);
-        DrawText(drawingContext, flight.Route.Destination, left + cardWidth - 22, top + 82, 23, gold, true, FontWeights.SemiBold, TextAlignment.Right);
-        DrawText(drawingContext, model.DestinationCity, left + cardWidth - 22, top + 111, 10, muted, false, FontWeights.Normal, TextAlignment.Right);
-
-        var lineLeft = left + 22;
-        var lineRight = left + cardWidth - 22;
-        var lineY = top + 136;
-        drawingContext.DrawLine(new Pen(Brush(palette.Border), 3), new Point(lineLeft, lineY), new Point(lineRight, lineY));
-        if (progress > 0)
-            drawingContext.DrawLine(new Pen(accent, 3), new Point(lineLeft, lineY), new Point(lineLeft + (lineRight - lineLeft) * progress, lineY));
-
-        var planeX = lineLeft + (lineRight - lineLeft) * progress;
-        drawingContext.DrawEllipse(Brush(palette.Panel), new Pen(accent, 1.5), new Point(planeX, lineY), 13, 13);
-        DrawText(drawingContext, IconGlyphs.Airplane, planeX, lineY, 15, accent, false, FontWeights.Normal, TextAlignment.Center, true);
-
-        DrawText(drawingContext, ClockLabel(flight.Departure), lineLeft, top + 150, 9, muted);
-        DrawText(drawingContext, model.ProgressPercent, left + cardWidth / 2, top + 150, 9, muted, false, FontWeights.Normal, TextAlignment.Center);
-        DrawText(drawingContext, ClockLabel(flight.Arrival), lineRight, top + 150, 9, muted, false, FontWeights.Normal, TextAlignment.Right);
-    }
-
-    private static Geometry OffsetGeometry(Rect rect, double x, double y, double radius)
-    {
-        var geometry = ContinuousGeometry.Create(rect.Width, rect.Height, radius).Clone();
-        geometry.Transform = new TranslateTransform(rect.X + x, rect.Y + y);
-        geometry.Freeze();
-        return geometry;
-    }
-
-    private static string ClockLabel(TimeSpan time)
-        => DateTime.Today.Add(time).ToString("h:mmtt", English).ToUpperInvariant();
-
-    private void DrawText(DrawingContext context, string text, double x, double y, double size,
-        Brush foreground, bool mono = false, FontWeight? weight = null,
-        TextAlignment alignment = TextAlignment.Left, bool centeredVertically = false)
-    {
-        var formatted = new FormattedText(text, English, FlowDirection.LeftToRight,
-            new Typeface(mono ? MonoFamily : ProFamily, FontStyles.Normal, weight ?? FontWeights.Normal, FontStretches.Normal),
-            size, foreground, VisualTreeHelper.GetDpi(this).DpiScaleY)
+        InitializeComponent();
+        if (!MainWindow.HasFlightGlyph(IconGlyphs.Airplane))
         {
-            TextAlignment = alignment
-        };
-        var left = alignment switch
-        {
-            TextAlignment.Center => x - formatted.Width / 2,
-            TextAlignment.Right => x - formatted.Width,
-            _ => x
-        };
-        var top = centeredVertically ? y - formatted.Height / 2 : y;
-        context.DrawText(formatted, new Point(left, top));
-    }
-
-    private static Brush Brush(string color, byte alpha = 255)
-    {
-        var key = $"{color}:{alpha}";
-        if (BrushCache.TryGetValue(key, out var cached))
-            return cached;
-        var parsed = (Color)ColorConverter.ConvertFromString(color)!;
-        var brush = new SolidColorBrush(Color.FromArgb(alpha, parsed.R, parsed.G, parsed.B));
-        brush.Freeze();
-        BrushCache[key] = brush;
-        return brush;
-    }
-
-    private void BindViewModel()
-    {
-        if (viewModel is not null)
-            viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-        viewModel = DataContext as MainViewModel;
-        if (viewModel is not null)
-            viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        InvalidateVisual();
-    }
-
-    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(MainViewModel.RemainingLabel) or nameof(MainViewModel.Progress) or
-            nameof(MainViewModel.ProgressPercent) or nameof(MainViewModel.IsPaused) or
-            nameof(MainViewModel.Palette) or nameof(MainViewModel.ThemePhaseLabel) or
-            nameof(MainViewModel.FlightLocalTimeLabel) or nameof(MainViewModel.SelectedFlight) or
-            nameof(MainViewModel.CurrentSession) or nameof(MainViewModel.OriginCity) or
-            nameof(MainViewModel.DestinationCity))
-        {
-            InvalidateVisual();
+            Plane.Text = "✈";
+            Plane.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol");
         }
+        Loaded += (_, _) => Bind();
+        Unloaded += (_, _) => Unbind();
+        DataContextChanged += (_, _) => { if (IsLoaded) Bind(); };
+        Track.SizeChanged += (_, _) => { UpdateTrackCutout(); Refresh(); };
+        Plane.SizeChanged += (_, _) => UpdateTrackCutout();
+        Departure.SizeChanged += (_, _) => Refresh();
+        Arrival.SizeChanged += (_, _) => Refresh();
+    }
+
+    private void Unbind()
+    {
+        if (model is not null)
+            model.PropertyChanged -= ModelChanged;
+        model = null;
+    }
+
+    private void Bind()
+    {
+        Unbind();
+        model = DataContext as MainViewModel;
+        if (model is not null)
+            model.PropertyChanged += ModelChanged;
+        Refresh();
+    }
+
+    private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.Progress) or nameof(MainViewModel.SelectedFlight) or nameof(MainViewModel.CurrentSession))
+            Refresh();
+    }
+
+    private void Refresh()
+    {
+        if (model?.SelectedFlight is not { } flight)
+            return;
+        var x = Track.ActualWidth * model.Progress;
+        ProgressFill.Width = x;
+        var planeLeft = x - Plane.Width / 2;
+        Canvas.SetLeft(Plane, planeLeft);
+        planeCutoutOffset.X = planeLeft;
+
+        var initial = !ReferenceEquals(lastFlight, flight) || model.Progress == 0;
+        if (initial)
+        {
+            lastFlight = flight;
+            catchUpLeft = 0;
+        }
+        var flightClock = model.SimulatedFlightClock;
+        var clock = flightClock?.Local.ToString("h:mmtt", CultureInfo.GetCultureInfo("en-US")) ?? flight.DepartureCardLabel;
+        if (FlightClock.Text != clock)
+        {
+            FlightClock.Text = clock;
+            FlightClock.Measure(Unconstrained);
+        }
+        var hours = flightClock?.OffsetChange.TotalHours ?? 0;
+        var zone = Math.Abs(hours) < 0.01 ? "" : hours.ToString("+0.##;-0.##", CultureInfo.InvariantCulture);
+        var changedZone = CurrentZone.Text != zone;
+        var animate = changedZone && !initial && !model.ReducedMotion;
+        var oldWidth = zoneWidth;
+        if (changedZone)
+        {
+            PreviousZone.Text = animate ? CurrentZone.Text : "";
+            CurrentZone.Text = zone;
+            CurrentZone.Measure(Unconstrained);
+            zoneWidth = zone.Length == 0 ? 0 : CurrentZone.DesiredSize.Width + 8;
+            ClockZone.Width = Math.Max(zoneWidth, oldWidth) - (Math.Max(zoneWidth, oldWidth) > 0 ? 8 : 0);
+            if (!initial)
+                catchUpLeft = Math.Max(0, clockLeft + zoneWidth - oldWidth);
+            RollZone(animate);
+        }
+        var baseLeft = Departure.ActualWidth + 16;
+        var max = Math.Max(baseLeft + zoneWidth, Times.ActualWidth - Arrival.ActualWidth - 16 - FlightClock.DesiredSize.Width);
+        var left = Math.Clamp(Math.Max(x, catchUpLeft), baseLeft + zoneWidth, max);
+        Canvas.SetLeft(ClockZone, left - (zoneWidth > 0 ? zoneWidth : oldWidth));
+        Canvas.SetLeft(FlightClock, left);
+        if (animate)
+        {
+            var transform = (TranslateTransform)FlightClock.RenderTransform;
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(clockLeft - left, 0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            });
+        }
+        clockLeft = left;
+
+        var minutes = model.CurrentSession is { } session
+            ? model.Progress >= 1 ? session.FocusMinutes : (int)model.ActiveFlightElapsed.TotalMinutes
+            : 0;
+        if (shownMinutes == minutes)
+            return;
+        shownMinutes = minutes;
+        Elapsed.Inlines.Clear();
+        if (minutes >= 60)
+        {
+            Elapsed.Inlines.Add(new Run((minutes / 60).ToString()) { FontSize = 14 });
+            Elapsed.Inlines.Add(new Run(" HR ") { FontSize = 10 });
+        }
+        Elapsed.Inlines.Add(new Run((minutes % 60).ToString()) { FontSize = 14 });
+        Elapsed.Inlines.Add(new Run(" MIN") { FontSize = 10 });
+    }
+
+    private void UpdateTrackCutout()
+    {
+        var glyph = Plane.CreateGlyphGeometry();
+        if (glyph is null || Track.ActualWidth <= 0 || Track.ActualHeight <= 0)
+        {
+            TrackPaint.Clip = null;
+            return;
+        }
+
+        var outline = glyph.GetWidenedPathGeometry(new Pen(Brushes.Black, 3) { LineJoin = PenLineJoin.Round });
+        var footprint = new CombinedGeometry(GeometryCombineMode.Union, glyph, outline);
+        footprint.Freeze();
+        planeCutoutOffset.Y = Canvas.GetTop(Plane);
+        var movingFootprint = new GeometryGroup { Children = { footprint }, Transform = planeCutoutOffset };
+        TrackPaint.Clip = new CombinedGeometry(GeometryCombineMode.Exclude,
+            new RectangleGeometry(new Rect(Track.RenderSize)), movingFootprint);
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        UpdateTrackCutout();
+    }
+
+    private void RollZone(bool animate)
+    {
+        var previous = (TranslateTransform)PreviousZone.RenderTransform;
+        var current = (TranslateTransform)CurrentZone.RenderTransform;
+        previous.BeginAnimation(TranslateTransform.YProperty, null);
+        current.BeginAnimation(TranslateTransform.YProperty, null);
+        if (!animate)
+            return;
+        var duration = TimeSpan.FromMilliseconds(180);
+        var outgoing = new DoubleAnimation(0, -16, duration);
+        outgoing.Completed += (_, _) =>
+        {
+            PreviousZone.Text = "";
+            ClockZone.Width = Math.Max(0, zoneWidth - 8);
+        };
+        previous.BeginAnimation(TranslateTransform.YProperty, outgoing);
+        current.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(16, 0, duration));
     }
 }

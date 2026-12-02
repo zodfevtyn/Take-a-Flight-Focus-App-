@@ -222,6 +222,30 @@ Check("local-time theme follows day phases", () =>
     Assert(blueHour.Phase == "Blue hour", "Early twilight should use blue-hour palette");
     Assert(goldenHour.Phase == "Golden hour", "Sunrise should use golden-hour palette");
     Assert(manual.Phase == "Daylight" && !manual.IsDark, "Manual mode should stay in daylight");
+    var june = TimeTheme.GetSolarPosition(new DateTime(2026, 6, 21, 20, 0, 0), 52, 0, 0);
+    var december = TimeTheme.GetSolarPosition(new DateTime(2026, 12, 21, 20, 0, 0), 52, 0, 0);
+    Assert(june.Elevation > december.Elevation + 20, "Northern summer should have later daylight");
+    var morning = TimeTheme.GetSolarPosition(new DateTime(2026, 3, 20, 6, 0, 0), 25, 0, 0);
+    var evening = TimeTheme.GetSolarPosition(new DateTime(2026, 3, 20, 18, 0, 0), 25, 0, 0);
+    Assert(morning.Azimuth is > 70 and < 110 && evening.Azimuth is > 250 and < 290,
+        "Twilight should follow the sun from east to west");
+    var jfk = new FlightCatalog().FindAirport("JFK")!;
+    var jfkZone = WorldAirportRepository.FindTimeZone(jfk);
+    Assert(jfkZone is not null && jfkZone.GetUtcOffset(new DateTime(2026, 7, 1)) == TimeSpan.FromHours(-4) &&
+        jfkZone.GetUtcOffset(new DateTime(2026, 1, 1)) == TimeSpan.FromHours(-5), "Airport daylight saving offsets should follow the date");
+});
+
+Check("geographic flight zones change at boundaries and support fractional offsets", () =>
+{
+    var winter = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+    var denver = GeographicTimeZones.FindZone(39.8561, -104.6737)!;
+    var chicago = GeographicTimeZones.FindZone(41.9742, -87.9073)!;
+    Assert(chicago.GetUtcOffset(winter) - denver.GetUtcOffset(winter) == TimeSpan.FromHours(1),
+        "Crossing from Mountain to Central Time should add one hour");
+    var delhi = GeographicTimeZones.FindZone(28.5562, 77.1000)!;
+    Assert(delhi.GetUtcOffset(winter) == TimeSpan.FromMinutes(330), "Delhi should retain its half-hour offset");
+    Assert(GeographicTimeZones.FindZone(0, 179.99) is not null && GeographicTimeZones.FindZone(0, -179.99) is not null,
+        "Both sides of the antimeridian must resolve");
 });
 
 Check("great-circle route has unit endpoints and a valid midpoint", () =>
@@ -264,6 +288,17 @@ Check("continuous-curvature geometry fills its bounds", () =>
             var geometry = ContinuousGeometry.Create(240, 120, 28);
             Assert(Math.Abs(geometry.Bounds.Width - 240) < 0.01, "Geometry width mismatch");
             Assert(Math.Abs(geometry.Bounds.Height - 120) < 0.01, "Geometry height mismatch");
+            var diagonal = 24 * (1 - 1 / Math.Sqrt(2));
+            foreach (var (width, height) in new[] { (288, 824), (640, 144) })
+            {
+                var panel = ContinuousGeometry.Create(width, height, 24);
+                var path = ContinuousGeometry.ClipPath(width, height, 24);
+                Assert(path.StartsWith('M') && path.Contains('C'), "The glass mask must get the same cubic path");
+                Assert(!panel.FillContains(new System.Windows.Point(diagonal - 0.25, diagonal - 0.25), 0.02, System.Windows.Media.ToleranceType.Absolute),
+                    "A 24 px corner must remain outside the diagonal radius");
+                Assert(panel.FillContains(new System.Windows.Point(diagonal + 0.25, diagonal + 0.25), 0.02, System.Windows.Media.ToleranceType.Absolute),
+                    "A 24 px corner must cover the inside of the diagonal radius");
+            }
         }
         catch (Exception ex)
         {

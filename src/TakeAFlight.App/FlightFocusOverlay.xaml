@@ -1,0 +1,75 @@
+<UserControl x:Class="TakeAFlight.App.FlightFocusOverlay"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:TakeAFlight.App"
+ Width="640" Height="144" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16"
+ IsHitTestVisible="False" UseLayoutRounding="True">
+    <Grid>
+        <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24">
+            <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="28" ShadowDepth="0" Color="Black" Opacity="0.16" /></local:OutsideShadow.Shadow>
+        </local:OutsideShadow>
+        <local:ContinuousBorder Radius="24" Surface="#99FFFFFF" Outline="#33FFFFFF" OutlineThickness="1" />
+        <Grid Margin="26,0" TextElement.Foreground="Black">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,12,0,0">
+                <Grid Width="24" Height="24">
+                    <Image Source="{Binding SelectedFlight.AirlineLogoLight}" Stretch="Uniform" />
+                    <TextBlock Text="{Binding SelectedFlight.AirlineBadge}" FontFamily="{StaticResource MonoFont}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers><DataTrigger Binding="{Binding SelectedFlight.HasAirlineLogo}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <TextBlock Text="{Binding SelectedFlight.AircraftFlightLabel}" Margin="10,0,0,0" MaxWidth="188" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" LineHeight="24" LineStackingStrategy="BlockLineHeight" />
+            </StackPanel>
+            <TextBlock Text="{Binding CurrentDistanceLabel}" Margin="0,12,0,0" HorizontalAlignment="Right" VerticalAlignment="Top" FontFamily="{StaticResource MonoFont}" FontSize="14" FontWeight="Medium" LineHeight="24" LineStackingStrategy="BlockLineHeight" />
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0">
+                <TextBlock Text="{Binding RemainingLabel}" FontFamily="{StaticResource RoundedFont}" FontSize="32" FontWeight="Light" TextAlignment="Center" LineStackingStrategy="BlockLineHeight" LineHeight="35" />
+                <TextBlock x:Name="Elapsed" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            </StackPanel>
+            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,48,0,0" MaxWidth="215">
+                <TextBlock Text="{Binding SelectedFlight.Route.Origin}" Foreground="{Binding SelectedFlight.AirlineUsageColor}" FontFamily="{StaticResource MonoFont}" FontSize="20" />
+                <TextBlock Text="{Binding OriginCity}" FontFamily="{StaticResource ProFont}" FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,48,0,0" MaxWidth="215">
+                <TextBlock Text="{Binding SelectedFlight.Route.Destination}" Foreground="{Binding SelectedFlight.AirlineUsageColor}" FontFamily="{StaticResource MonoFont}" FontSize="20" TextAlignment="Right" />
+                <TextBlock Text="{Binding DestinationCity}" FontFamily="{StaticResource ProFont}" FontSize="12" FontWeight="Medium" TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <Grid x:Name="Track" Height="6" VerticalAlignment="Bottom" Margin="0,0,0,38">
+                <Grid x:Name="TrackPaint">
+                    <local:ContinuousBorder Surface="#B3B3B3" Radius="3" />
+                    <local:ContinuousBorder x:Name="ProgressFill" Width="0" HorizontalAlignment="Left" Surface="Black" Radius="3" />
+                </Grid>
+                <Canvas>
+                    <local:OutlinedGlyph x:Name="Plane" Canvas.Top="-9" Width="24" Height="24"
+                        Text="{x:Static local:IconGlyphs.Airplane}" FontFamily="{StaticResource IconFont}" FontSize="14" FontWeight="Bold"
+                        Foreground="Black" />
+                </Canvas>
+            </Grid>
+            <Grid x:Name="Times" Height="16" Margin="0,0,0,12" VerticalAlignment="Bottom" TextElement.FontFamily="{StaticResource MonoFont}" TextElement.FontSize="12" TextElement.FontWeight="SemiBold">
+                <TextBlock x:Name="Departure" Text="{Binding SelectedFlight.DepartureCardLabel}" HorizontalAlignment="Left" />
+                <StackPanel x:Name="Arrival" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding SelectedFlight.UtcOffsetLabel}" Margin="0,0,8,0" Opacity=".6">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedFlight.UtcOffsetLabel}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding SelectedFlight.ArrivalCardLabel}" />
+                </StackPanel>
+                <Canvas>
+                    <Grid x:Name="ClockZone" Height="16" ClipToBounds="True" Opacity=".6">
+                        <TextBlock x:Name="PreviousZone"><TextBlock.RenderTransform><TranslateTransform /></TextBlock.RenderTransform></TextBlock>
+                        <TextBlock x:Name="CurrentZone"><TextBlock.RenderTransform><TranslateTransform /></TextBlock.RenderTransform></TextBlock>
+                    </Grid>
+                    <TextBlock x:Name="FlightClock"><TextBlock.RenderTransform><TranslateTransform /></TextBlock.RenderTransform></TextBlock>
+                </Canvas>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -7,6 +7,7 @@ namespace TakeAFlight.App.Services;
 public sealed class WorldAirportRepository
 {
     private static readonly Lazy<WorldAirportRepository> InstanceFactory = new(Load);
+    private static readonly Lazy<Dictionary<string, string>> TimeZones = new(LoadTimeZones);
     private readonly Dictionary<int, WorldAirport> airportsById;
     private readonly Dictionary<string, WorldAirport> airportsByIata;
     private readonly Dictionary<string, WorldAirport> airportsByIcao;
@@ -55,6 +56,28 @@ public sealed class WorldAirportRepository
     }
 
     public static WorldAirportRepository Instance => InstanceFactory.Value;
+
+    public static TimeZoneInfo? FindTimeZone(Airport airport)
+    {
+        var zoneId = TimeZones.Value.GetValueOrDefault(airport.Icao) ?? TimeZones.Value.GetValueOrDefault(airport.Iata);
+        return zoneId is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone) ? zone : null;
+    }
+
+    private static Dictionary<string, string> LoadTimeZones()
+    {
+        using var stream = OpenResource("airport-time-zones.txt");
+        using var reader = new StreamReader(stream);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.StartsWith('#'))
+                continue;
+            var separator = line.IndexOf('|');
+            if (separator > 0)
+                result[line[..separator]] = line[(separator + 1)..];
+        }
+        return result;
+    }
     public IReadOnlyList<WorldAirport> Airports { get; }
     public IReadOnlyList<WorldAirport> SelectableAirports { get; }
     public IReadOnlyList<WorldRoute> Routes { get; }

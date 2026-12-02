@@ -63,11 +63,11 @@
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
     </Style>
 
-    <Style x:Key="GlassPanel" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="22" />
+    <Style x:Key="GlassPanel" TargetType="local:ContinuousBorder">
+        <Setter Property="Surface" Value="{DynamicResource PanelBrush}" />
+        <Setter Property="Outline" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="OutlineThickness" Value="1" />
+        <Setter Property="Radius" Value="22" />
         <Setter Property="Padding" Value="24" />
         <Setter Property="Effect">
             <Setter.Value>

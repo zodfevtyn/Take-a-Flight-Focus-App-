@@ -61,11 +61,11 @@
         </Style>
     </UserControl.Resources>
     <Grid>
-        <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24" RoundedCorners="True">
+        <local:OutsideShadow CasterBrush="#99FFFFFF" Radius="24">
             <local:OutsideShadow.Shadow><DropShadowEffect BlurRadius="28" ShadowDepth="0" Color="Black" Opacity="0.16" /></local:OutsideShadow.Shadow>
         </local:OutsideShadow>
-        <Border Background="#99FFFFFF" CornerRadius="24" IsHitTestVisible="False" />
-        <Border Background="Transparent" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="24" IsHitTestVisible="False" />
+        <local:ContinuousBorder Surface="#99FFFFFF" Radius="24" IsHitTestVisible="False" />
+        <local:ContinuousBorder Surface="Transparent" Outline="#33FFFFFF" OutlineThickness="1" Radius="24" IsHitTestVisible="False" />
         <Grid Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -84,7 +84,7 @@
             <Button x:Name="BackButton" Style="{StaticResource PickerButton}" Content="‹" FontSize="20" Foreground="#66000000"
                     Width="24" Height="24" HorizontalAlignment="Left" Margin="10,0,0,0" Visibility="Collapsed"
                     AutomationProperties.Name="Back" Click="Back_Click" />
-            <Border Grid.Row="1" Grid.ColumnSpan="2" Margin="16,0" Background="#1A000000" CornerRadius="18">
+            <local:ContinuousBorder Grid.Row="1" Grid.ColumnSpan="2" Margin="16,0" Surface="#1A000000" Radius="18">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBox x:Name="QueryBox" Margin="16,0,12,0" BorderThickness="0" Padding="0"
@@ -108,14 +108,14 @@
                             AutomationProperties.Name="Confirm location">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border Background="{TemplateBinding Background}" CornerRadius="14">
+                                <local:ContinuousBorder Surface="{TemplateBinding Background}" Radius="14">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
+                                </local:ContinuousBorder>
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
                 </Grid>
-            </Border>
+            </local:ContinuousBorder>
             <TextBlock x:Name="SectionTitle" Grid.Row="2" Margin="16,8,0,10" VerticalAlignment="Center" Foreground="#66000000" FontSize="14" />
             <Button x:Name="SortButton" Grid.Row="2" Grid.Column="1" Style="{StaticResource PickerButton}" Height="22" Margin="0,8,0,10"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -140,7 +140,7 @@
                             <TextBlock.RenderTransform><TranslateTransform x:Name="IncomingOffset" /></TextBlock.RenderTransform>
                         </TextBlock>
                     </Grid>
-                    <Border Grid.Row="1" Height="1" VerticalAlignment="Bottom" Background="#33000000" CornerRadius="0.5" />
+                    <local:ContinuousBorder Grid.Row="1" Height="1" VerticalAlignment="Bottom" Surface="#33000000" Radius="0.5" />
                 </Grid>
             </Grid>
             <TextBlock x:Name="EmptyMessage" Grid.Row="3" Margin="16,0,4,0" Foreground="#66000000" FontSize="14"

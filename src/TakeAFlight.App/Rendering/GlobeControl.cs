@@ -185,7 +185,7 @@ public sealed class GlobeControl : SKElement
             var scale = Math.Max(1, currentZoom / idleDriftReferenceZoom);
             targetLongitude += delta * 1.15 * Math.Pow(scale, -idleDriftZoomFalloff);
         }
-        if (FollowAircraft && selectedRoute.Length > 1)
+        if (IsFocusMode && FollowAircraft && selectedRoute.Length > 1)
             UpdateSelectedCamera();
 
         var ease = 1 - Math.Exp(-delta * 3.2);
@@ -587,8 +587,23 @@ public sealed class GlobeControl : SKElement
         var box = new SKRect(labelLeft, position.Y - 30, labelLeft + labelWidth, position.Y - 7);
         using var background = new SKPaint { Color = IsDarkTheme ? new SKColor(36, 28, 53, 242) : new SKColor(255, 255, 255, 238), IsAntialias = true };
         using var border = new SKPaint { Color = IsDarkTheme ? new SKColor(74, 59, 97, 230) : new SKColor(205, 220, 224, 220), Style = SKPaintStyle.Stroke, StrokeWidth = 0.7f, IsAntialias = true };
-        canvas.DrawRoundRect(box, 7, 7, background);
-        canvas.DrawRoundRect(box, 7, 7, border);
+        using var outline = new SKPath();
+        var curve = ContinuousGeometry.Create(box.Width, box.Height, 7).GetFlattenedPathGeometry();
+        foreach (var figure in curve.Figures)
+        {
+            outline.MoveTo(box.Left + (float)figure.StartPoint.X, box.Top + (float)figure.StartPoint.Y);
+            foreach (var segment in figure.Segments)
+            {
+                if (segment is System.Windows.Media.PolyLineSegment lines)
+                    foreach (var vertex in lines.Points)
+                        outline.LineTo(box.Left + (float)vertex.X, box.Top + (float)vertex.Y);
+                else if (segment is System.Windows.Media.LineSegment line)
+                    outline.LineTo(box.Left + (float)line.Point.X, box.Top + (float)line.Point.Y);
+            }
+            outline.Close();
+        }
+        canvas.DrawPath(outline, background);
+        canvas.DrawPath(outline, border);
         canvas.DrawText(text, labelLeft + 5, position.Y - 14, fontPaint);
     }
 

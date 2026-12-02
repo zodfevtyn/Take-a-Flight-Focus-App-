@@ -1,4 +1,5 @@
 import * as maplibregl from './maplibre-gl.mjs';
+import { SolarLighting } from './solar-lighting.js';
 
 const map = new maplibregl.Map({
     container: 'map',
@@ -38,6 +39,10 @@ const ambientInitialTakeoffJitter = 5000;
 const ambientRespawnDelay = 2200;
 const ambientRespawnJitter = 3800;
 const ambientCullInterval = 600;
+const ambientMinZoomOut = 0.15;
+const ambientFadeDuration = 650;
+const ambientGridColumns = 4;
+const ambientGridRows = 3;
 
 let latestState = null;
 let lastStateSequence = 0;
@@ -65,6 +70,7 @@ let introActive = false;
 let activeAmbient = [];
 let ambientRoutePool = [];
 let ambientCursor = 0;
+let ambientDensityZoom;
 let nextAmbientSpawnAt = 0;
 let nextAmbientPoolRefreshAt = 0;
 let ambientLinesDirty = true;
@@ -79,10 +85,11 @@ let countryBoundaryRequest = null;
 let locationLayerKey = '';
 let locationCameraKey = '';
 let selectedAirportMarkers = [];
-const solarTintCanvas = document.createElement('canvas');
-solarTintCanvas.width = 720;
-solarTintCanvas.height = 360;
-let lastSolarTintUpdate = 0;
+let solarLighting;
+let solarLabelHalos = new Map();
+let enhancedSolarLabels = false;
+const mapAttribution = document.getElementById('attribution');
+const baseAttribution = mapAttribution.textContent;
 
 function post(type, message = '') {
     window.chrome?.webkit?.messageHandlers?.webview?.postMessage({ type, message });
@@ -200,82 +207,47 @@ function addPlaneImage() {
     map.addImage('flight-plane', createPlaneSdf(), { sdf: true });
 }
 
-function solarTintColor(elevation) {
-    const stops = [
-        [-18, [18, 14, 48, 150]],
-        [-12, [28, 20, 70, 132]],
-        [-6, [42, 78, 168, 108]],
-        [0, [205, 70, 82, 92]],
-        [6, [255, 148, 66, 66]],
-        [12, [255, 255, 255, 0]]
-    ];
-    if (elevation <= stops[0][0]) return stops[0][1];
-    if (elevation >= stops[stops.length - 1][0]) return stops[stops.length - 1][1];
-    for (let index = 1; index < stops.length; index++) {
-        if (elevation > stops[index][0]) continue;
-        const first = stops[index - 1];
-        const second = stops[index];
-        const amount = (elevation - first[0]) / (second[0] - first[0]);
-        return first[1].map((value, component) => Math.round(value + (second[1][component] - value) * amount));
-    }
-    return [0, 0, 0, 0];
-}
+window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.repeat)
+        post('escape');
+});
 
-function updateSolarTint(force = false) {
-    if (!map.isStyleLoaded() || !map.getSource('solar-time-tint')) return;
+function updateSolarTint() {
+    if (!map.getLayer('solar-lighting')) return;
     const visible = Boolean(latestState?.followLocalTime);
-    map.setLayoutProperty('solar-time-tint', 'visibility', visible ? 'visible' : 'none');
-    if (!visible) return;
-    const now = Date.now();
-    if (!force && now - lastSolarTintUpdate < 60000) return;
-    lastSolarTintUpdate = now;
-    const context = solarTintCanvas.getContext('2d');
-    const image = context.createImageData(solarTintCanvas.width, solarTintCanvas.height);
-    const date = new Date(now);
-    const dayOfYear = Math.floor((date - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
-    const declination = 23.44 * Math.sin(2 * Math.PI * (284 + dayOfYear) / 365) * Math.PI / 180;
-    const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
-    for (let y = 0; y < solarTintCanvas.height; y++) {
-        const latitude = (90 - (y + 0.5) / solarTintCanvas.height * 180) * Math.PI / 180;
-        for (let x = 0; x < solarTintCanvas.width; x++) {
-            const longitude = -180 + (x + 0.5) / solarTintCanvas.width * 360;
-            const solarHour = utcHours + longitude / 15;
-            const hourAngle = (solarHour - 12) * 15 * Math.PI / 180;
-            const elevation = Math.asin(Math.sin(latitude) * Math.sin(declination) +
-                Math.cos(latitude) * Math.cos(declination) * Math.cos(hourAngle)) * 180 / Math.PI;
-            const color = solarTintColor(elevation);
-            const offset = (y * solarTintCanvas.width + x) * 4;
-            image.data[offset] = color[0];
-            image.data[offset + 1] = color[1];
-            image.data[offset + 2] = color[2];
-            image.data[offset + 3] = color[3];
-        }
-    }
-    context.putImageData(image, 0, 0);
-    map.getSource('solar-time-tint').updateImage({ url: solarTintCanvas.toDataURL('image/png') });
+    const departure = latestState?.solarDepartureUtc;
+    const time = departure == null ? Date.now() : departure + latestState.solarFlightMinutes * targetProgress * 60000;
+    solarLighting.update(visible, time, latestState?.reducedMotion);
+    if (enhancedSolarLabels === visible) return;
+    enhancedSolarLabels = visible;
+    for (const [id, width] of solarLabelHalos)
+        map.setPaintProperty(id, 'text-halo-width', visible ? 1.4 : width);
 }
 
-function addSolarTintLayer() {
-    if (map.getSource('solar-time-tint')) return;
-    map.addSource('solar-time-tint', {
-        type: 'image',
-        url: solarTintCanvas.toDataURL('image/png'),
-        coordinates: [[-180, -85], [180, -85], [180, 85], [-180, 85]]
+function addSolarLighting(restored = false) {
+    const layers = map.getStyle().layers;
+    const firstLabel = layers.find(layer => layer.type === 'symbol' && layer.layout?.['text-field']);
+    if (!restored) {
+        solarLabelHalos = new Map(layers.filter(layer => layer.type === 'symbol' &&
+            /^(label_(city|town|state|country)|airport$|place_(city|town|state|country))/.test(layer.id))
+            .map(layer => [layer.id, layer.paint?.['text-halo-width']]));
+    }
+    enhancedSolarLabels = false;
+    solarLighting = new SolarLighting(map, maplibregl.createTileMesh, firstLabel?.id, visible => {
+        mapAttribution.textContent = visible ? baseAttribution + ' · NASA EOSDIS GIBS / VIIRS' : baseAttribution;
     });
-    const firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol');
-    map.addLayer({
-        id: 'solar-time-tint',
-        type: 'raster',
-        source: 'solar-time-tint',
-        paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 0 }
-    }, firstSymbol?.id);
+    // Keep navigational boundaries and runway geometry legible over the night tint.
+    for (const layer of layers) {
+        if (layer.type === 'line' && (/^boundary(?:_|-)/.test(layer.id) || /^aeroway[-_]runway$/.test(layer.id)))
+            map.moveLayer(layer.id, firstLabel?.id);
+    }
 }
 
 function addSourcesAndLayers() {
     map.setProjection(projection);
     applyViewportPadding();
     addPlaneImage();
-    addSolarTintLayer();
+    addSolarLighting();
     addLocationLayers();
     map.addSource('ambient-routes', { type: 'geojson', data: collection([]) });
     map.addSource('ambient-planes', { type: 'geojson', data: collection([]) });
@@ -542,7 +514,6 @@ function applyTheme(theme) {
     setPaint('location-area-fill', 'fill-color', highlightColor);
     setPaint('location-area-outline', 'line-color', highlightColor);
     setPaint('location-center', 'circle-color', highlightColor);
-    map.setLayoutProperty('solar-time-tint', 'visibility', latestState?.followLocalTime ? 'visible' : 'none');
     for (const layer of map.getStyle().layers) {
         if (layer.type !== 'symbol' || layer.id.startsWith('flight-') || layer.id.startsWith('ambient-')) continue;
         try {
@@ -810,7 +781,7 @@ function updateSelected(state) {
 }
 
 function updateFollowCamera(now) {
-    if (!latestState?.selected?.route?.length || !latestState.followAircraft || now < followCameraReadyAt || map.isMoving())
+    if (!latestState?.selected?.route?.length || !latestState.focusMode || !latestState.followAircraft || now < followCameraReadyAt || map.isMoving())
         return;
     const center = positionOnRoute(latestState.selected.route, displayedProgress);
     if (lastFollowCenter &&
@@ -832,6 +803,7 @@ function clearAmbient() {
     activeAmbient = [];
     ambientRoutePool = [];
     ambientCursor = 0;
+    ambientDensityZoom = undefined;
     nextAmbientSpawnAt = 0;
     nextAmbientPoolRefreshAt = 0;
     ambientLinesDirty = true;
@@ -954,25 +926,44 @@ function chooseAmbientPlaneCount(distanceKm) {
     return maximum;
 }
 
-function sampleVisibleAirports(bounds) {
+function ambientCellLookup(bounds) {
     const west = bounds.getWest();
     const east = bounds.getEast();
     const south = bounds.getSouth();
     const north = bounds.getNorth();
     const width = east >= west ? east - west : 360 - west + east;
-    const selected = [];
-    let seen = 0;
+    const columnScale = ambientGridColumns / Math.max(width, .0001);
+    const rowScale = ambientGridRows / Math.max(north - south, .0001);
+    return (longitude, latitude) => {
+        if (latitude < south || latitude > north) return -1;
+        const x = normalizedLongitude(longitude, west);
+        if (x > width) return -1;
+        const column = Math.min(ambientGridColumns - 1, Math.floor(x * columnScale));
+        const row = Math.min(ambientGridRows - 1, Math.floor((latitude - south) * rowScale));
+        return row * ambientGridColumns + column;
+    };
+}
+
+function sampleVisibleAirports(cellAt) {
+    const cells = Array.from({ length: ambientGridColumns * ambientGridRows }, () => []);
     for (const airport of airportsWithRoutes) {
-        if (airport.latitude < south || airport.latitude > north) continue;
-        const x = normalizedLongitude(airport.longitude, west);
-        if (x < 0 || x > width) continue;
-        seen++;
-        if (selected.length < ambientPoolSize) {
-            selected.push(airport);
-            continue;
+        const cell = cellAt(airport.longitude, airport.latitude);
+        if (cell >= 0) cells[cell].push(airport);
+    }
+    const selected = [];
+    const offset = Math.floor(Math.random() * cells.length);
+    while (selected.length < ambientPoolSize) {
+        const before = selected.length;
+        for (let i = 0; i < cells.length && selected.length < ambientPoolSize; i++) {
+            const cell = (i + offset) % cells.length;
+            const airports = cells[cell];
+            if (!airports.length) continue;
+            const index = Math.floor(Math.random() * airports.length);
+            selected.push({ airport: airports[index], cell });
+            airports[index] = airports[airports.length - 1];
+            airports.pop();
         }
-        const index = Math.floor(Math.random() * seen);
-        if (index < ambientPoolSize) selected[index] = airport;
+        if (selected.length === before) break;
     }
     return selected;
 }
@@ -1010,11 +1001,15 @@ function rebuildAmbientRoutePool() {
         nextAmbientPoolRefreshAt = now + 1000;
         return;
     }
-    const bounds = map.getBounds();
-    const airports = sampleVisibleAirports(bounds);
+    const cellAt = ambientCellLookup(map.getBounds());
     const keys = new Set();
+    for (const item of activeAmbient) {
+        item.cell = cellAt(...item.route[0]);
+        if (item.retireAt != null) keys.add(item.key);
+    }
+    const airports = sampleVisibleAirports(cellAt);
     const pool = [];
-    for (const airport of airports) {
+    for (const { airport, cell } of airports) {
         const route = chooseWeightedRoute(airport.ident, keys);
         if (!route) continue;
         keys.add(route.key);
@@ -1022,9 +1017,7 @@ function rebuildAmbientRoutePool() {
             key: route.key,
             route: orientedRouteGeometry(route, airport.ident),
             distanceKm: route.distanceKm,
-            frequency: route.frequency,
-            weight: route.weight,
-            departure: airport.ident
+            cell
         });
     }
     ambientRoutePool = pool;
@@ -1035,38 +1028,81 @@ function rebuildAmbientRoutePool() {
 function spawnAmbientRoute(now) {
     if (!ambientRoutePool.length || activeAmbient.length >= maxAmbientRoutes) return false;
     const activeKeys = new Set(activeAmbient.map(item => item.key));
-    const reducedMotion = latestState.reducedMotion;
-    for (let attempt = 0; attempt < ambientRoutePool.length; attempt++) {
-        const item = ambientRoutePool[ambientCursor % ambientRoutePool.length];
-        ambientCursor++;
-        const key = ambientRouteKey(item);
-        if (activeKeys.has(key) || !routeInViewport(item.route)) continue;
-        const distanceKm = item.distanceKm || routeDistanceKm(item.route);
-        const planeCount = chooseAmbientPlaneCount(distanceKm);
-        const planeAt = now + (reducedMotion ? 0 : ambientDrawDuration + ambientPlaneDelay);
-        activeAmbient.push({
-            key,
-            route: item.route,
-            startAt: now,
-            duration: reducedMotion ? 0 : ambientDrawDuration,
-            maxPlanes: planeCount,
-            planes: reducedMotion ? Array.from({ length: planeCount }, () => ({
-                startAt: now - Math.random() * ambientFlightDuration,
-                duration: ambientFlightDuration
-            })) : [],
-            lastTakeoffAt: -Infinity,
-            nextTakeoffAt: reducedMotion ? Infinity : planeAt + Math.random() * ambientInitialTakeoffJitter
-        });
-        ambientLinesDirty = true;
-        ambientPlanesDirty = true;
-        return true;
+    const cellCounts = new Uint16Array(ambientGridColumns * ambientGridRows);
+    for (const item of activeAmbient) {
+        if (item.retireAt == null && item.cell >= 0) cellCounts[item.cell]++;
     }
-    return false;
+    const bounds = map.getBounds();
+    const reducedMotion = latestState.reducedMotion;
+    let candidate;
+    let lowestCount = Infinity;
+    for (let attempt = 0; attempt < ambientRoutePool.length; attempt++) {
+        const index = (ambientCursor + attempt) % ambientRoutePool.length;
+        const item = ambientRoutePool[index];
+        const count = cellCounts[item.cell];
+        if (count >= lowestCount || activeKeys.has(ambientRouteKey(item)) || !routeInViewport(item.route, bounds)) continue;
+        lowestCount = count;
+        candidate = { item, index };
+        if (count === 0) break;
+    }
+    if (!candidate) return false;
+    const { item, index } = candidate;
+    ambientCursor = (index + 1) % ambientRoutePool.length;
+    const planeCount = chooseAmbientPlaneCount(item.distanceKm || routeDistanceKm(item.route));
+    const planeAt = now + (reducedMotion ? 0 : ambientDrawDuration + ambientPlaneDelay);
+    activeAmbient.push({
+        key: ambientRouteKey(item),
+        route: item.route,
+        cell: item.cell,
+        startAt: now,
+        duration: reducedMotion ? 0 : ambientDrawDuration,
+        maxPlanes: planeCount,
+        planes: reducedMotion ? Array.from({ length: planeCount }, () => ({
+            startAt: now - Math.random() * ambientFlightDuration,
+            duration: ambientFlightDuration
+        })) : [],
+        lastTakeoffAt: -Infinity,
+        nextTakeoffAt: reducedMotion ? Infinity : planeAt + Math.random() * ambientInitialTakeoffJitter
+    });
+    ambientLinesDirty = true;
+    ambientPlanesDirty = true;
+    return true;
+}
+
+function rebalanceAmbientZoom(now) {
+    const zoom = map.getZoom();
+    if (ambientDensityZoom == null || zoom > ambientDensityZoom) ambientDensityZoom = zoom;
+    const zoomOut = ambientDensityZoom - zoom;
+    if (zoomOut < ambientMinZoomOut) return;
+    ambientDensityZoom = zoom;
+
+    // Each zoom level doubles the linear scale, so projected area changes by a factor of four.
+    const bounds = map.getBounds();
+    const eligible = activeAmbient.filter(item => item.retireAt == null && routeInViewport(item.route, bounds));
+    const expectedCount = eligible.length * (1 - 4 ** -zoomOut);
+    const retireCount = Math.min(eligible.length - 1, Math.floor(expectedCount + Math.random()));
+    if (retireCount <= 0) return;
+    for (let i = 0; i < retireCount; i++) {
+        const index = i + Math.floor(Math.random() * (eligible.length - i));
+        const item = eligible[index];
+        eligible[index] = eligible[i];
+        item.retireAt = now;
+        item.retireDuration = latestState.reducedMotion ? 0 : ambientFadeDuration * (.8 + .4 * Math.random());
+    }
+    ambientLinesDirty = true;
+    ambientPlanesDirty = true;
+}
+
+function ambientVisibility(item, now) {
+    if (item.retireAt == null) return 1;
+    const progress = item.retireDuration > 0 ? clamp((now - item.retireAt) / item.retireDuration) : 1;
+    return 1 - progress * progress * (3 - 2 * progress);
 }
 
 function beginAmbientCycle() {
     if (!latestState || hasMapSelection(latestState) || introActive) return;
     if (!map.getSource('ambient-routes')) return;
+    ambientDensityZoom ??= map.getZoom();
     rebuildAmbientRoutePool();
     nextAmbientSpawnAt = 0;
     updateAmbient(performance.now(), true);
@@ -1095,15 +1131,18 @@ function updateAmbientTakeoffs(item, now) {
 function updateAmbient(now, force = false) {
     if (!latestState || hasMapSelection(latestState) || introActive) return;
     if (!map.getSource('ambient-routes') || !routeAdjacency || !airportsWithRoutes) return;
+    const previousCount = activeAmbient.length;
+    const stillVisible = item => item.retireAt == null || now < item.retireAt + item.retireDuration;
     if (force || now - lastAmbientCull >= ambientCullInterval) {
         const bounds = map.getBounds();
-        const previousCount = activeAmbient.length;
-        activeAmbient = activeAmbient.filter(item => routeInViewport(item.route, bounds));
-        if (activeAmbient.length !== previousCount) {
-            ambientLinesDirty = true;
-            ambientPlanesDirty = true;
-        }
+        activeAmbient = activeAmbient.filter(item => stillVisible(item) && routeInViewport(item.route, bounds));
         lastAmbientCull = now;
+    } else if (activeAmbient.some(item => !stillVisible(item))) {
+        activeAmbient = activeAmbient.filter(stillVisible);
+    }
+    if (activeAmbient.length !== previousCount) {
+        ambientLinesDirty = true;
+        ambientPlanesDirty = true;
     }
     if (now >= nextAmbientPoolRefreshAt)
         rebuildAmbientRoutePool();
@@ -1115,7 +1154,7 @@ function updateAmbient(now, force = false) {
         nextAmbientSpawnAt = now + (latestState.reducedMotion ? 0 : ambientSpawnInterval);
     }
     const linesAnimating = activeAmbient.some(item =>
-        item.duration > 0 && now < item.startAt + item.duration + 120);
+        item.retireAt != null || (item.duration > 0 && now < item.startAt + item.duration + 120));
     if (ambientLinesDirty || (linesAnimating && (force || now - lastAmbientLineUpdate > 33))) {
         const lineFeatures = [];
         for (const item of activeAmbient) {
@@ -1123,16 +1162,17 @@ function updateAmbient(now, force = false) {
             const progress = item.duration === 0 ? 1 : clamp(elapsed / item.duration);
             if (progress <= 0) continue;
             const eased = 1 - Math.pow(1 - progress, 3);
-            const opacity = 0.34 * (item.duration === 0 ? 1 : clamp(elapsed / 350));
-            lineFeatures.push(featureLine(partialRoute(item.route, eased), { opacity }));
+            const opacity = 0.34 * (item.duration === 0 ? 1 : clamp(elapsed / 350)) * ambientVisibility(item, now);
+            lineFeatures.push(featureLine(progress === 1 ? item.route : partialRoute(item.route, eased), { opacity }));
         }
         map.getSource('ambient-routes')?.setData(collection(lineFeatures));
         ambientLinesDirty = false;
         lastAmbientLineUpdate = now;
     }
     let planesChanged = false;
-    for (const item of activeAmbient)
-        planesChanged = updateAmbientTakeoffs(item, now) || planesChanged;
+    for (const item of activeAmbient) {
+        if (item.retireAt == null) planesChanged = updateAmbientTakeoffs(item, now) || planesChanged;
+    }
     if (planesChanged)
         ambientPlanesDirty = true;
 
@@ -1140,6 +1180,7 @@ function updateAmbient(now, force = false) {
     if (ambientPlanesDirty || (hasPlanes && (force || now - lastAmbientPlaneUpdate > 33))) {
         const planeFeatures = [];
         for (const item of activeAmbient) {
+            const visibility = ambientVisibility(item, now);
             for (const plane of item.planes) {
                 if (now < plane.startAt) continue;
                 const rawProgress = (now - plane.startAt) / plane.duration;
@@ -1150,7 +1191,7 @@ function updateAmbient(now, force = false) {
                 }
                 const progress = clamp(rawProgress);
                 const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
-                const opacity = 0.92 * clamp(progress / 0.035) * clamp((1.02 - rawProgress) / 0.08);
+                const opacity = 0.92 * clamp(progress / 0.035) * clamp((1.02 - rawProgress) / 0.08) * visibility;
                 planeFeatures.push(planeFeature(item.route, eased, opacity));
             }
         }
@@ -1228,8 +1269,6 @@ function updateGlassIslands(islands) {
         if (!node) {
             node = document.createElement('div');
             node.className = 'glass-island';
-            if (island.key === 'airport-picker') node.classList.add('airport-picker');
-            if (island.key === 'sidebar-tools') node.classList.add('sidebar-tools');
             glassOverlay.appendChild(node);
             glassNodes.set(island.key, node);
         }
@@ -1237,7 +1276,9 @@ function updateGlassIslands(islands) {
         node.style.top = `${island.y}px`;
         node.style.width = `${island.width}px`;
         node.style.height = `${island.height}px`;
-        node.style.borderRadius = `${island.radius}px`;
+        node.classList.toggle('glass-panel', Boolean(island.path));
+        node.style.clipPath = island.path ? `path("${island.path}")` : '';
+        node.style.borderRadius = island.path ? '' : `${island.radius}px`;
         if (!node.classList.contains('visible'))
             requestAnimationFrame(() => node.classList.add('visible'));
     }
@@ -1256,17 +1297,49 @@ function applyViewportPadding() {
     map.setPadding(padding);
 }
 
+const sidebarGlassPanel = document.getElementById('sidebar-glass');
+const sidebarToolbarGlass = document.getElementById('sidebar-toolbar-glass');
+let sidebarGlassGeometry;
+let sidebarGlassFrame = 0;
+
+function paintSidebarGlass() {
+    sidebarGlassFrame = 0;
+    const { sidebar, sidebarTransition, sidebarToolbar } = sidebarGlassGeometry;
+    const elapsed = sidebarTransition ? Date.now() - sidebarTransition.startedAt : 0;
+    const t = sidebarTransition?.duration > 0 ? clamp(elapsed / sidebarTransition.duration) : 1;
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const progress = sidebarTransition ? sidebarTransition.from + (sidebarTransition.to - sidebarTransition.from) * eased : 1;
+
+    sidebarGlassPanel.style.opacity = sidebar ? progress : 0;
+    if (sidebar)
+        sidebarGlassPanel.style.transform = `translate3d(${-(sidebarTransition?.travel ?? 320) * (1 - progress)}px,0,0)`;
+    sidebarToolbarGlass.style.opacity = sidebarToolbar ? 1 - progress : 0;
+    if (sidebarToolbar) {
+        const x = sidebarToolbar.collapsedLeft + (sidebarToolbar.expandedLeft - sidebarToolbar.collapsedLeft) * progress;
+        sidebarToolbarGlass.style.transform = `translate3d(${x}px,${sidebarToolbar.top}px,0)`;
+    }
+    if (t < 1 && (sidebar || sidebarToolbar))
+        sidebarGlassFrame = requestAnimationFrame(paintSidebarGlass);
+}
+
 function updateGlassGeometry(geometry) {
     updateGlassIslands(geometry.islands);
-    const node = document.getElementById('sidebar-glass');
-    const sidebar = geometry.sidebar;
-    if (node && sidebar) {
-        node.style.left = `${sidebar.x}px`;
-        node.style.top = `${sidebar.y}px`;
-        node.style.width = `${sidebar.w}px`;
-        node.style.height = `${sidebar.h}px`;
-        node.style.bottom = 'auto';
+    sidebarGlassGeometry = geometry;
+    const { sidebar, sidebarToolbar } = geometry;
+    if (sidebar) {
+        sidebarGlassPanel.style.left = `${sidebar.x}px`;
+        sidebarGlassPanel.style.top = `${sidebar.y}px`;
+        sidebarGlassPanel.style.width = `${sidebar.w}px`;
+        sidebarGlassPanel.style.height = `${sidebar.h}px`;
+        sidebarGlassPanel.style.clipPath = `path("${sidebar.path}")`;
     }
+    if (sidebarToolbar) {
+        sidebarToolbarGlass.style.width = `${sidebarToolbar.width}px`;
+        sidebarToolbarGlass.style.height = `${sidebarToolbar.height}px`;
+    }
+    if (sidebarGlassFrame)
+        cancelAnimationFrame(sidebarGlassFrame);
+    paintSidebarGlass();
 }
 
 function resetCamera() {
@@ -1281,7 +1354,11 @@ function resetCamera() {
 
 function updateProgress(progress) {
     targetProgress = clamp(progress);
-    if (latestState) latestState.progress = targetProgress;
+    if (latestState) {
+        latestState.progress = targetProgress;
+        if (latestState.solarDepartureUtc != null && latestState.followLocalTime)
+            updateSolarTint();
+    }
 }
 
 function updateState(state) {
@@ -1292,7 +1369,6 @@ function updateState(state) {
     targetProgress = state.progress;
     const hasSelection = hasMapSelection(state);
     if (!hasSelection) scheduleIntro();
-    document.getElementById('sidebar-glass')?.classList.toggle('visible', state.sidebarExpanded && !state.mapImmersive);
     if (!previous || previous.focusMode !== state.focusMode || previous.sidebarExpanded !== state.sidebarExpanded || previous.mapImmersive !== state.mapImmersive) {
         applyViewportPadding();
     }
@@ -1300,10 +1376,14 @@ function updateState(state) {
     const darkChanged = currentStyleDark !== state.theme.dark;
     currentStyleDark = state.theme.dark;
     if (darkChanged) {
-        map.setStyle(`https://tiles.openfreemap.org/styles/${state.theme.dark ? 'dark' : 'liberty'}`);
+        map.setStyle(`https://tiles.openfreemap.org/styles/${state.theme.dark ? 'dark' : 'liberty'}`, { diff: false });
         return;
     }
     applyTheme(state.theme);
+    if (previous?.followLocalTime !== state.followLocalTime) {
+        lastClockBackdropLuma = -1;
+        map.triggerRepaint();
+    }
     updateSolarTint();
     if (hasSelection) {
         interruptIntro();
@@ -1326,10 +1406,52 @@ function updateState(state) {
 
 window.takeAFlight = { updateState, updateProgress, updateGlassGeometry };
 
+const clockBackdropSamples = new Uint8Array(24 * 16 * 4);
+const clockBackdropHistogram = new Uint16Array(256);
+let lastClockBackdropSample = -Infinity;
+let lastClockBackdropLuma = -1;
+
+function reportClockBackdrop(now) {
+    if (!latestState?.followLocalTime || latestState.mapImmersive || now - lastClockBackdropSample < 500)
+        return;
+    const canvas = map.getCanvas();
+    const gl = canvas.getContext('webgl2');
+    if (!gl || gl.isContextLost() || canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return;
+    const width = gl.drawingBufferWidth;
+    const height = gl.drawingBufferHeight;
+    if (width < 24 || height < 16) return;
+    lastClockBackdropSample = now;
+    const center = (canvas.clientWidth + (latestState.sidebarExpanded ? 296 : 0)) / 2;
+    const x = Math.max(0, Math.min(width - 24, Math.round(center * width / canvas.clientWidth) - 12));
+    const y = Math.max(0, Math.min(height - 16, height - Math.round(37 * height / canvas.clientHeight) - 8));
+    gl.readPixels(x, y, 24, 16, gl.RGBA, gl.UNSIGNED_BYTE, clockBackdropSamples);
+    clockBackdropHistogram.fill(0);
+    let valid = 0;
+    for (let i = 0; i < clockBackdropSamples.length; i += 4) {
+        if (clockBackdropSamples[i + 3] < 250) continue;
+        const luma = Math.round(0.2126 * clockBackdropSamples[i] +
+            0.7152 * clockBackdropSamples[i + 1] + 0.0722 * clockBackdropSamples[i + 2]);
+        clockBackdropHistogram[luma]++;
+        valid++;
+    }
+    if (valid === 0) return;
+    const midpoint = valid / 2;
+    for (let luma = 0, total = 0; luma < clockBackdropHistogram.length; luma++) {
+        total += clockBackdropHistogram[luma];
+        if (total < midpoint) continue;
+        if (lastClockBackdropLuma !== luma) {
+            lastClockBackdropLuma = luma;
+            post('clock-backdrop', String(luma));
+        }
+        break;
+    }
+}
+
 let frameCount = 0;
 let frameWindowStart = performance.now();
 map.on('render', () => {
     frameCount++;
+    reportClockBackdrop(performance.now());
 });
 setInterval(() => {
     const now = performance.now();
@@ -1362,8 +1484,14 @@ map.on('style.load', () => {
     lastCameraKey = '';
     locationLayerKey = '';
     appliedThemeKey = '';
-    addSourcesAndLayers();
-    updateSolarTint(true);
+    // A WebGL restoration reloads serialized layers, which omit custom WebGL layers.
+    if (map.getSource('location-areas')) {
+        map.setProjection(projection);
+        addSolarLighting(true);
+    } else {
+        addSourcesAndLayers();
+    }
+    updateSolarTint();
     loadWorldAirports();
     loadWorldRoutes();
     ambientLinesDirty = true;
@@ -1412,8 +1540,10 @@ map.on('dragstart', () => {
 });
 map.on('moveend', () => {
     if (!hasMapSelection(latestState) && !introActive) {
+        const now = performance.now();
+        if (latestState) rebalanceAmbientZoom(now);
         rebuildAmbientRoutePool();
-        updateAmbient(performance.now(), true);
+        updateAmbient(now, true);
     }
 });
 map.on('wheel', () => {
@@ -1425,7 +1555,7 @@ map.on('touchstart', () => {
     interruptIntro();
 });
 
-setInterval(() => updateSolarTint(), 60000);
+setInterval(updateSolarTint, 1000);
 
 setInterval(() => {
     if (!latestState || hasMapSelection(latestState) || latestState.reducedMotion || introActive || performance.now() - lastInteraction < 5000) return;

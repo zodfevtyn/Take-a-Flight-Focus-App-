@@ -48,6 +48,8 @@ public sealed class VectorMapControl : UserControl
     public event Action? MapReady;
     public event Action<string>? MapFailed;
     public event Action<double>? FrameRateUpdated;
+    public event Action? EscapePressed;
+    public event Action<byte>? ClockBackdropUpdated;
     public bool IsMapReady => isReady;
 
     public static readonly DependencyProperty SelectedFlightProperty = DependencyProperty.Register(
@@ -80,6 +82,14 @@ public sealed class VectorMapControl : UserControl
         nameof(GlassIslands), typeof(IReadOnlyList<GlassIsland>), typeof(VectorMapControl), new PropertyMetadata(null, OnGlassGeometryChanged));
     public static readonly DependencyProperty SidebarRectProperty = DependencyProperty.Register(
         nameof(SidebarRect), typeof(Rect), typeof(VectorMapControl), new PropertyMetadata(Rect.Empty, OnGlassGeometryChanged));
+
+    public static readonly DependencyProperty SidebarTransitionProperty = DependencyProperty.Register(
+        nameof(SidebarTransition), typeof(SidebarGlassTransition), typeof(VectorMapControl), new PropertyMetadata(null, OnGlassGeometryChanged));
+    public static readonly DependencyProperty SidebarGlassToolbarProperty = DependencyProperty.Register(
+        nameof(SidebarGlassToolbar), typeof(SidebarGlassToolbar), typeof(VectorMapControl), new PropertyMetadata(null, OnGlassGeometryChanged));
+
+    public SidebarGlassTransition? SidebarTransition { get => (SidebarGlassTransition?)GetValue(SidebarTransitionProperty); set => SetValue(SidebarTransitionProperty, value); }
+    public SidebarGlassToolbar? SidebarGlassToolbar { get => (SidebarGlassToolbar?)GetValue(SidebarGlassToolbarProperty); set => SetValue(SidebarGlassToolbarProperty, value); }
 
     public FlightOption? SelectedFlight { get => (FlightOption?)GetValue(SelectedFlightProperty); set => SetValue(SelectedFlightProperty, value); }
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
@@ -137,9 +147,9 @@ public sealed class VectorMapControl : UserControl
 
     private static string ExtractMapAssets()
     {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TakeAFlight", "Map", "v16");
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TakeAFlight", "Map", "v17");
         Directory.CreateDirectory(directory);
-        string[] files = ["index.html", "map.css", "app.js", "maplibre-gl.css", "maplibre-gl.mjs", "maplibre-gl-worker.mjs", "MapLibre-LICENSE.txt", "world-airports-map.json", "world-routes-map.json", "world-country-boundaries.json"];
+        string[] files = ["index.html", "map.css", "app.js", "solar-lighting.js", "maplibre-gl.css", "maplibre-gl.mjs", "maplibre-gl-worker.mjs", "MapLibre-LICENSE.txt", "world-airports-map.json", "world-routes-map.json", "world-country-boundaries.json"];
         foreach (var file in files)
         {
             var resourcePath = file.StartsWith("world-", StringComparison.Ordinal) ? "Assets/WorldData" : "Assets/Map";
@@ -176,6 +186,11 @@ public sealed class VectorMapControl : UserControl
                 if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps) && double.IsFinite(fps) && fps >= 0)
                     FrameRateUpdated?.Invoke(fps);
             }
+            else if (type == "clock-backdrop" &&
+                byte.TryParse(message.RootElement.GetProperty("message").GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var luma))
+                ClockBackdropUpdated?.Invoke(luma);
+            else if (type == "escape")
+                EscapePressed?.Invoke();
         }
         catch (JsonException)
         {
@@ -223,7 +238,9 @@ public sealed class VectorMapControl : UserControl
                 var geometry = new
                 {
                     islands = GlassIslands ?? Array.Empty<GlassIsland>(),
-                    sidebar = sidebar.IsEmpty ? null : new { x = sidebar.X, y = sidebar.Y, w = sidebar.Width, h = sidebar.Height }
+                    sidebarTransition = SidebarTransition,
+                    sidebarToolbar = SidebarGlassToolbar,
+                    sidebar = sidebar.IsEmpty ? null : new { x = sidebar.X, y = sidebar.Y, w = sidebar.Width, h = sidebar.Height, path = ContinuousGeometry.ClipPath(sidebar.Width, sidebar.Height, 24) }
                 };
                 var json = JsonSerializer.Serialize(geometry, JsonOptions);
                 await SendScriptAsync($"window.takeAFlight?.updateGlassGeometry({json});");
@@ -239,7 +256,8 @@ public sealed class VectorMapControl : UserControl
     {
         if (!isReady)
             return;
-        var palette = Palette ?? TimeTheme.Create(DateTime.Now, 31.1443, 121.808, 8, false);
+        // Solar tint is painted per geographic pixel in the map, over its daylight colors.
+        var palette = TimeTheme.Create(default, 0, 0, 0, false);
         if (palette != lastPalette)
         {
             var color = (Color)ColorConverter.ConvertFromString(palette.Background)!;
@@ -258,6 +276,14 @@ public sealed class VectorMapControl : UserControl
                 : [];
         }
         var preview = BuildPreview(origin, destination);
+        long? solarDepartureUtc = null;
+        if (IsFocusMode && selected is not null && origin is not null)
+        {
+            var departure = selected.DepartureLocal == default ? DateTime.Today + selected.Departure : selected.DepartureLocal;
+            var zone = WorldAirportRepository.FindTimeZone(origin) ?? GeographicTimeZones.FindZone(origin.Latitude, origin.Longitude);
+            var offset = zone?.GetUtcOffset(DateTime.SpecifyKind(departure, DateTimeKind.Unspecified)).TotalHours ?? origin.UtcOffset;
+            solarDepartureUtc = new DateTimeOffset(DateTime.SpecifyKind(departure.AddHours(-offset), DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        }
         originLocation = BuildLocation(OriginSelection, originLocation);
         destinationLocation = BuildLocation(DestinationSelection, destinationLocation);
         var state = new
@@ -268,7 +294,9 @@ public sealed class VectorMapControl : UserControl
             sidebarExpanded = SidebarExpanded,
             mapImmersive = IsMapImmersive,
             followLocalTime = FollowLocalTime,
-            followAircraft = FollowAircraft,
+            followAircraft = IsFocusMode && FollowAircraft,
+            solarDepartureUtc,
+            solarFlightMinutes = selected?.Route.DurationMinutes ?? 0,
             reducedMotion = ReducedMotion,
             originLocation,
             destinationLocation,
@@ -404,4 +432,21 @@ public sealed class VectorMapControl : UserControl
         }).ToArray();
 }
 
-public sealed record GlassIsland(string Key, double X, double Y, double Width, double Height, double Radius);
+public sealed record GlassIsland(string Key, double X, double Y, double Width, double Height, double Radius, string? Path = null);
+
+
+public sealed record SidebarGlassToolbar(double CollapsedLeft, double ExpandedLeft, double Top, double Width, double Height);
+
+public sealed record SidebarGlassTransition(double From, double To, long StartedAt, int Duration, double Travel)
+{
+    public bool IsFinished(long now) => now - StartedAt >= Duration;
+
+    public double ProgressAt(long now)
+    {
+        if (Duration <= 0)
+            return To;
+        var t = Math.Clamp((now - StartedAt) / (double)Duration, 0, 1);
+        var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+        return From + (To - From) * eased;
+    }
+}
