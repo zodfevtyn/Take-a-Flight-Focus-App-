@@ -52,9 +52,10 @@ TakeAFlight 是一款原生 Windows 专注计时应用。它把一次专注会�
 | 可选实时数据 | AirLabs Schedules API，用户自带 Key |
 | 密钥存储 | Windows DPAPI，通过 `ProtectedData` 加密 |
 | 航司图标 | Soaring Symbols 0.6.2，本地转换为 PNG |
-| 字体 | 优先使用已安装的 SF Pro / SF Mono，降级为 Segoe UI / Consolas |
+| 字体 | 内置 SF Pro Text / SF Pro Rounded / SF Mono，降级为 Segoe UI / Consolas |
 
-应用没有打包 SF 商业字体文件。
+SF 字体文件已嵌入应用，未安装字体的机器也能保持一致排版；字体授权说明见
+[Assets/Fonts/NOTICE.txt](src/TakeAFlight.App/Assets/Fonts/NOTICE.txt)。
 
 ## 快速开始
 
@@ -85,7 +86,7 @@ dotnet run --project src/TakeAFlight.App/TakeAFlight.App.csproj -c Release
 dotnet run --project tests/TakeAFlight.Tests/TakeAFlight.Tests.csproj -c Release
 ```
 
-测试覆盖航班目录、全球机场与航线数据、地点搜索、跨层级航线解析、航司图标查询、几何算法、主题和 UI 几何。
+测试覆盖航班目录、全球机场与航线数据、地点搜索、跨层级航线解析、航司图标查询、几何算法、主题、UI 几何以及内置的 SF 字体。
 
 ### 发布单文件版本
 
@@ -100,6 +101,16 @@ dotnet publish src/TakeAFlight.App/TakeAFlight.App.csproj \
 ```
 
 发布结果写入已被 Git 忽略的 `artifacts/` 目录。
+
+### 打包 Release
+
+```bash
+powershell -ExecutionPolicy Bypass -File .\tools\package-release.ps1 -Name <release-name>
+```
+
+脚本会发布压缩的单文件可执行程序、收集第三方授权文件，并生成
+`artifacts/releases/<release-name>/TakeAFlight-<release-name>-win-x64.zip`
+（包含可执行程序、`Assets/` 与 `Licenses/`）。
 
 ## 数据与资源
 

@@ -9,10 +9,10 @@
     <Color x:Key="MutedColor">#6E828C</Color>
     <Color x:Key="AccentColor">#168C7C</Color>
     <Color x:Key="GoldColor">#B97B25</Color>
-    <FontFamily x:Key="ProFont">SF Pro Text, SF Pro Display, Segoe UI Variable, Segoe UI</FontFamily>
-    <FontFamily x:Key="IconFont">SF Pro Text, Segoe UI Symbol, Segoe UI</FontFamily>
-    <FontFamily x:Key="RoundedFont">SF Pro Rounded, SF Pro Text, Segoe UI Variable, Segoe UI</FontFamily>
-    <FontFamily x:Key="MonoFont">SF Mono, Consolas</FontFamily>
+    <FontFamily x:Key="ProFont">./Assets/Fonts/#SF Pro Text, Segoe UI Variable, Segoe UI</FontFamily>
+    <FontFamily x:Key="IconFont">./Assets/Fonts/#SF Pro Text, Segoe UI Symbol, Segoe UI</FontFamily>
+    <FontFamily x:Key="RoundedFont">./Assets/Fonts/#SF Pro Rounded, ./Assets/Fonts/#SF Pro Text, Segoe UI Variable, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFont">./Assets/Fonts/#SF Mono, Consolas</FontFamily>
     <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}" />
     <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}" />
     <SolidColorBrush x:Key="PanelRaisedBrush" Color="{StaticResource PanelRaisedColor}" />

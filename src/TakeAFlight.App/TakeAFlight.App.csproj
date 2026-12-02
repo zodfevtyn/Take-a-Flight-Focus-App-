@@ -50,6 +50,8 @@
     <Resource Include="Assets\app.ico" />
     <Content Include="Assets\DATA_SOURCES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\Map\**\*" />
+    <Resource Include="Assets\Fonts\*.otf" />
+    <Content Include="Assets\Fonts\NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(IncludeLocalAssets)' == 'true'">
     <EmbeddedResource Include="$(LocalAssetsDirectory)\historical-flights.txt.gz" LogicalName="TakeAFlight.App.Assets.WorldData.historical-flights.txt.gz" />

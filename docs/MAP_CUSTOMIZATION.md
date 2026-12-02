@@ -39,7 +39,7 @@
 - 避让：`text-allow-overlap`、`text-ignore-placement`
 - 字符集：Glyph URL 模板或本地 `font-faces`
 
-注意：SF Pro 为商业字体，不应直接打包进应用。后续若需统一字体，优先使用已授权字体或 Inter、Noto Sans 等开源字体。
+注意：SF Pro / SF Mono 为 Apple 商业字体。当前演示版将 SF 字体文件嵌入应用以保证离线一致渲染，字体授权与再分发限制见 `src/TakeAFlight.App/Assets/Fonts/NOTICE.txt`；对外发布前请确认授权，或改用 Inter、Noto Sans 等开源字体。
 
 ### 3. 图标与符号
 

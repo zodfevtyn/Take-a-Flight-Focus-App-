@@ -52,9 +52,12 @@ Offline results use historical times where available, with demo schedules or est
 | Optional live data | AirLabs Schedules API with a user-supplied key |
 | Secret storage | Windows DPAPI through `ProtectedData` |
 | Icons | Soaring Symbols 0.6.2, rendered to local PNG assets |
-| Typography | SF Pro / SF Mono when installed, with Segoe UI / Consolas fallbacks |
+| Typography | Bundled SF Pro Text / SF Pro Rounded / SF Mono, with Segoe UI / Consolas fallbacks |
 
-No proprietary SF font files are bundled.
+The SF font files are embedded in the application so the interface renders the
+same on machines without them installed; see
+[Assets/Fonts/NOTICE.txt](src/TakeAFlight.App/Assets/Fonts/NOTICE.txt) for the
+font license notice.
 
 ## Getting started
 
@@ -85,7 +88,7 @@ To rebuild the Windows executable into one of two rotating build folders, run `p
 dotnet run --project tests/TakeAFlight.Tests/TakeAFlight.Tests.csproj -c Release
 ```
 
-The test suite covers the flight catalog, global airport and route data, location search, cross-level route resolution, airline logo lookup, geometry, themes, and UI geometry.
+The test suite covers the flight catalog, global airport and route data, location search, cross-level route resolution, airline logo lookup, geometry, themes, UI geometry, and the bundled SF fonts.
 
 ### Publish a single-file build
 
@@ -100,6 +103,17 @@ dotnet publish src/TakeAFlight.App/TakeAFlight.App.csproj \
 ```
 
 The output is written to the ignored `artifacts/` directory.
+
+### Package a release
+
+```bash
+powershell -ExecutionPolicy Bypass -File .\tools\package-release.ps1 -Name <release-name>
+```
+
+The script publishes a compressed single-file executable, collects the
+third-party license files, and writes
+`artifacts/releases/<release-name>/TakeAFlight-<release-name>-win-x64.zip`
+with the executable, `Assets/` and `Licenses/`.
 
 ## Data and resources
 

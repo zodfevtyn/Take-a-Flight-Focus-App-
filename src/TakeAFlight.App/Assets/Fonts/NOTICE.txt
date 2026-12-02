@@ -1,0 +1,19 @@
+SF font notices
+===============
+
+This demo build embeds the following Apple "SF" font files so the interface
+renders the same on machines that do not have them installed:
+
+  SF Pro Text    Light, Regular, Medium, Semibold, Bold
+  SF Pro Rounded Light, Regular
+  SF Mono        Regular, Medium, Semibold, Bold
+
+The fonts are distributed under Apple's SF font license and remain copyright
+Apple Inc. They are not covered by this repository's source license. SF Pro
+and SF Mono are licensed by Apple for designing and developing applications
+for Apple platforms; review that license before redistributing the font files
+or publishing a build that contains them.
+
+The files are embedded as WPF resources and are loaded through the font
+families declared in Theme.xaml (for example
+"./Assets/Fonts/#SF Pro Text"). Segoe UI and Consolas remain the fallbacks.

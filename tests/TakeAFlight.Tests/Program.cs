@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Media;
 using TakeAFlight.App.Models;
 using TakeAFlight.App.Rendering;
 using TakeAFlight.App.Services;
@@ -303,6 +305,59 @@ Check("continuous-curvature geometry fills its bounds", () =>
         catch (Exception ex)
         {
             failure = ex;
+        }
+    });
+    thread.SetApartmentState(ApartmentState.STA);
+    thread.Start();
+    thread.Join();
+    if (failure is not null)
+        throw failure;
+});
+
+Check("bundled SF fonts load from application resources", () =>
+{
+    Exception? failure = null;
+    var thread = new Thread(() =>
+    {
+        Application? app = null;
+        try
+        {
+            app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var theme = new ResourceDictionary
+            {
+                Source = new Uri("/TakeAFlight;component/Theme.xaml", UriKind.Relative)
+            };
+
+            static string ResolveFamilyName(ResourceDictionary theme, string key)
+            {
+                var family = (FontFamily)theme[key];
+                var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                if (!typeface.TryGetGlyphTypeface(out var glyphTypeface))
+                    throw new InvalidOperationException($"{key} did not resolve to a bundled font");
+                return glyphTypeface.FamilyNames.Values.FirstOrDefault() ?? string.Empty;
+            }
+
+            Assert(ResolveFamilyName(theme, "ProFont") == "SF Pro Text", "ProFont must resolve to bundled SF Pro Text");
+            Assert(ResolveFamilyName(theme, "RoundedFont") == "SF Pro Rounded", "RoundedFont must resolve to bundled SF Pro Rounded");
+            Assert(ResolveFamilyName(theme, "MonoFont") == "SF Mono", "MonoFont must resolve to bundled SF Mono");
+
+            var pro = (FontFamily)theme["ProFont"];
+            Assert(pro.GetTypefaces().Any(typeface => typeface.Weight == FontWeights.Light), "Light SF Pro Text weight must be bundled");
+            Assert(pro.GetTypefaces().Any(typeface => typeface.Weight == FontWeights.Bold), "Bold SF Pro Text weight must be bundled");
+            var regular = new Typeface(pro, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            Assert(regular.TryGetGlyphTypeface(out var regularGlyphs), "Regular SF Pro Text must resolve");
+            Assert(regularGlyphs.CharacterToGlyphMap.ContainsKey(0x100453), "SF Pro Text must contain the icon glyphs used by the UI");
+
+            var mono = (FontFamily)theme["MonoFont"];
+            Assert(mono.GetTypefaces().Any(typeface => typeface.Weight == FontWeights.SemiBold), "Semibold SF Mono weight must be bundled");
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            app?.Shutdown();
         }
     });
     thread.SetApartmentState(ApartmentState.STA);
